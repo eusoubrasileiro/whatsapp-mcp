@@ -291,15 +291,18 @@ describe("a number's compose project: the app and its own store", () => {
     ]);
   });
 
-  it("changes the app in two places only: it points at its own store and waits for it", () => {
+  it("adds OAuth settings and keeps the per-line store configuration", () => {
     for (const env of [PESSOAL_ENV, instanceEnv("empresa")]) {
       const then = only(instance66(env), APP);
       const now = app(env);
       const was = then.environment ?? {};
       const is = now.environment ?? {};
 
-      expect(Object.keys(is).sort()).toEqual(Object.keys(was).sort());
-      expect(Object.keys(is).filter((key) => is[key] !== was[key])).toEqual(["S3_ENDPOINT"]);
+      const { OAUTH_ISSUER_URL, OAUTH_REDIRECT_URIS, ...existingSettings } = is;
+      expect(OAUTH_ISSUER_URL).toBe(`https://${HOST}/${env.INSTANCE}`);
+      expect(OAUTH_REDIRECT_URIS).toBe("");
+      expect(Object.keys(existingSettings).sort()).toEqual(Object.keys(was).sort());
+      expect(Object.keys(was).filter((key) => is[key] !== was[key])).toEqual(["S3_ENDPOINT"]);
       expect(is.S3_ENDPOINT).toBe(`whatsapp-mcp-${env.INSTANCE}-minio`);
       expect(is.S3_ENDPOINT).toBe(store(env).container_name);
       expect(now.image).toBe(then.image);
@@ -307,7 +310,10 @@ describe("a number's compose project: the app and its own store", () => {
       expect(now.restart).toBe(then.restart);
       expect(now.healthcheck).toEqual(then.healthcheck);
       expect(now.networks).toEqual(then.networks);
-      expect(now.labels).toEqual(then.labels);
+      const existingLabels = Object.entries(now.labels ?? {}).filter(
+        ([key]) => !key.startsWith(`traefik.http.routers.wa-${env.INSTANCE}-oauth`),
+      );
+      expect(Object.fromEntries(existingLabels)).toEqual(then.labels);
       expect(volumesOf(now)).toEqual(volumesOf(then));
       expect(then.depends_on).toBeUndefined();
       expect(now.depends_on).toEqual({ minio: { condition: "service_healthy", required: true } });
@@ -393,6 +399,8 @@ describe("the personal number moving from the single-instance layout: data stays
     "HUB_INSTANCE_SECRET",
     "INSTANCE_DESCRIPTION",
     "INSTANCE_LABEL",
+    "OAUTH_ISSUER_URL",
+    "OAUTH_REDIRECT_URIS",
     "UPLOAD_PUBLIC_URL",
   ];
   const PLAN_TABLE = [...CHANGED, ...ADDED, "MCP_AUTH_TOKEN", "TENANT_ID"].sort();
@@ -536,13 +544,15 @@ describe("routes", () => {
   const PORTS = { mcp: "39001", upload: "39003", stream: "39004" };
 
   it.each(["pessoal", "empresa"])(
-    "gives the %s app exactly three routers, each on its own path",
+    "gives the %s app exact MCP, upload, stream and OAuth routers scoped to the line",
     (label) => {
       const env = label === "pessoal" ? PESSOAL_ENV : instanceEnv(label);
       const traefik = traefikObjects(app(env));
 
       expect(Object.keys(traefik.routers).sort()).toEqual([
         `wa-${label}-mcp`,
+        `wa-${label}-oauth`,
+        `wa-${label}-oauth-discovery`,
         `wa-${label}-stream`,
         `wa-${label}-upload`,
       ]);
@@ -559,6 +569,32 @@ describe("routes", () => {
           "loadbalancer.server.port": PORTS[kind],
         });
       }
+      const oauthPaths = {
+        oauth: [
+          `/${label}/.well-known/oauth-protected-resource`,
+          `/${label}/.well-known/oauth-authorization-server`,
+          `/${label}/oauth/register`,
+          `/${label}/oauth/authorize`,
+          `/${label}/oauth/token`,
+        ],
+        "oauth-discovery": [
+          `/.well-known/oauth-protected-resource/${label}/mcp`,
+          `/.well-known/oauth-authorization-server/${label}`,
+        ],
+      };
+      for (const [kind, paths] of Object.entries(oauthPaths)) {
+        const exactPaths = paths.map((route) => `Path(\`${route}\`)`).join(" || ");
+        expect(traefik.routers[`wa-${label}-${kind}`]).toEqual({
+          rule: `Host(\`${HOST}\`) && (${exactPaths})`,
+          priority: "100",
+          entrypoints: "websecure",
+          "tls.certresolver": "myresolver",
+          service: `wa-${label}-mcp-svc`,
+        });
+      }
+      expect(only(instance(env), APP).environment?.OAUTH_ISSUER_URL).toBe(
+        `https://${HOST}/${label}`,
+      );
       expect(Object.keys(traefik.services)).toHaveLength(3);
       expect(traefik.middlewares).toEqual({
         [`wa-${label}-strip`]: { "stripprefix.prefixes": `/${label}` },

@@ -86,6 +86,29 @@ describe("authenticateMcpRequest", () => {
     }
   }
 
+  it("401 carries resource_metadata when OAuth is on", () => {
+    const metadata = "https://wa.example.com/.well-known/oauth-protected-resource/pessoal/mcp";
+    for (const header of [undefined, "Bearer invalid"]) {
+      for (const resourceMetadata of [metadata, undefined]) {
+        try {
+          authenticateMcpRequest(request(header), "s3cret", false, resourceMetadata);
+          expect.unreachable("expected a 401");
+        } catch (thrown) {
+          expect(thrown).toBeInstanceOf(Response);
+          const res = thrown as Response;
+          expect(res.status).toBe(401);
+          expect(res.headers.get("www-authenticate")).toBe(
+            resourceMetadata ? `Bearer resource_metadata="${metadata}"` : null,
+          );
+          expect(res.statusText).toBe(
+            header ? "Invalid token" : "Missing or invalid Authorization header",
+          );
+        }
+      }
+    }
+    expect(authenticateMcpRequest(request("Bearer s3cret"), "s3cret", false, metadata)).toEqual({});
+  });
+
   it("trusts stdio, which has no request, with or without a token", async () => {
     expect(await statusOf(() => authenticateMcpRequest(undefined, undefined, false))).toBe(
       "allowed",

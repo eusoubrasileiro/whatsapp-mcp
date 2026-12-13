@@ -1,5 +1,6 @@
+import { FastMCP } from "fastmcp";
 import pino from "pino";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { registerActionsTools } from "../mcp/tools/actions.ts";
 import { registerChatsTools } from "../mcp/tools/chats.ts";
 import { registerConnectionTools } from "../mcp/tools/connection.ts";
@@ -11,6 +12,7 @@ import { registerMonitoringTools } from "../mcp/tools/monitoring.ts";
 import { registerSendingTools } from "../mcp/tools/sending.ts";
 import type { ToolDeps, ToolRegistrar } from "../mcp/tools/types.ts";
 import { registerWebhooksTools } from "../mcp/tools/webhooks.ts";
+import { startMcpServer } from "../mcp.ts";
 
 function createStubRegistrar(): { registrar: ToolRegistrar; names: string[] } {
   const names: string[] = [];
@@ -94,9 +96,24 @@ describe("MCP tool registries", () => {
   });
 });
 
-describe("startMcpServer export", () => {
+describe("startMcpServer", () => {
   it("re-exports startMcpServer from src/mcp.ts", async () => {
     const mod = await import("../mcp.ts");
     expect(typeof mod.startMcpServer).toBe("function");
+  });
+
+  it("starts stdio even if the HTTP OAuth issuer is invalid", async () => {
+    const start = vi.spyOn(FastMCP.prototype, "start").mockResolvedValue(undefined);
+    vi.stubEnv("MCP_TRANSPORT", "stdio");
+    vi.stubEnv("MCP_AUTH_TOKEN", "test-token");
+    vi.stubEnv("OAUTH_ISSUER_URL", "invalid-http-issuer");
+    try {
+      const { mcpLogger, waLogger } = deps();
+      await expect(startMcpServer(mcpLogger, waLogger)).resolves.toBeUndefined();
+      expect(start).toHaveBeenCalledExactlyOnceWith();
+    } finally {
+      start.mockRestore();
+      vi.unstubAllEnvs();
+    }
   });
 });

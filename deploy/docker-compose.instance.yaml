@@ -25,9 +25,9 @@
 # `websecure` entrypoint and a certresolver named `myresolver`. Adjust the labels if yours
 # differ. Image: see docker-compose.yaml.
 #
-# Routes on https://${PUBLIC_DOMAIN}, per number (Traefik strips the /<label> prefix, so the
-# app does not know it):
+# Routes on https://${PUBLIC_DOMAIN}, per number:
 #   /<label>/mcp      → port 39001 (Bearer auth enforced by the app)
+#   OAuth discovery and sign-in → port 39001 (its exact public paths reach the app intact)
 #   /<label>/upload   → port 39003 (host-disk file upload, Bearer auth enforced by the app)
 #   /<label>/stream   → port 39004 (follow_chat WebSocket stream, token-gated by the app)
 #   /<label>/media/t/… → this number's own store, port 9000 (public read of one object;
@@ -93,6 +93,8 @@ services:
       INSTANCE_DESCRIPTION: ${INSTANCE_DESCRIPTION:-}
       HUB_INSTANCE_SECRET: ${HUB_INSTANCE_SECRET:-}
       MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:?set MCP_AUTH_TOKEN in this number's env file}
+      OAUTH_ISSUER_URL: https://${PUBLIC_DOMAIN}/${INSTANCE}
+      OAUTH_REDIRECT_URIS: ${OAUTH_REDIRECT_URIS:-}
       NTFY_TOPIC_URL: ${NTFY_TOPIC_URL}
       NTFY_TOKEN: ${NTFY_TOKEN:-}
       EXPECTED_WA_NUMBER: ${EXPECTED_WA_NUMBER}
@@ -155,7 +157,7 @@ services:
       - "traefik.docker.network=network_public"
       # Every router, service and middleware below carries ${INSTANCE}, so two numbers cannot
       # collide, and each router names its own service: none reaches into another container.
-      # All three use Path (exact), never PathPrefix, and strip the /<label> prefix.
+      # MCP, upload and stream strip the /<label> prefix. OAuth keeps its full paths.
       - "traefik.http.middlewares.wa-${INSTANCE}-strip.stripprefix.prefixes=/${INSTANCE}"
       # MCP endpoint — Bearer auth enforced inside the app.
       - "traefik.http.routers.wa-${INSTANCE}-mcp.rule=Host(`${PUBLIC_DOMAIN}`) && Path(`/${INSTANCE}/mcp`)"
@@ -165,6 +167,17 @@ services:
       - "traefik.http.routers.wa-${INSTANCE}-mcp.middlewares=wa-${INSTANCE}-strip"
       - "traefik.http.routers.wa-${INSTANCE}-mcp.service=wa-${INSTANCE}-mcp-svc"
       - "traefik.http.services.wa-${INSTANCE}-mcp-svc.loadbalancer.server.port=39001"
+      # OAuth discovery, including the root well-known paths that have no label prefix to strip.
+      - "traefik.http.routers.wa-${INSTANCE}-oauth-discovery.rule=Host(`${PUBLIC_DOMAIN}`) && (Path(`/.well-known/oauth-protected-resource/${INSTANCE}/mcp`) || Path(`/.well-known/oauth-authorization-server/${INSTANCE}`))"
+      - "traefik.http.routers.wa-${INSTANCE}-oauth-discovery.priority=100"
+      - "traefik.http.routers.wa-${INSTANCE}-oauth-discovery.entrypoints=websecure"
+      - "traefik.http.routers.wa-${INSTANCE}-oauth-discovery.tls.certresolver=myresolver"
+      - "traefik.http.routers.wa-${INSTANCE}-oauth-discovery.service=wa-${INSTANCE}-mcp-svc"
+      - "traefik.http.routers.wa-${INSTANCE}-oauth.rule=Host(`${PUBLIC_DOMAIN}`) && (Path(`/${INSTANCE}/.well-known/oauth-protected-resource`) || Path(`/${INSTANCE}/.well-known/oauth-authorization-server`) || Path(`/${INSTANCE}/oauth/register`) || Path(`/${INSTANCE}/oauth/authorize`) || Path(`/${INSTANCE}/oauth/token`))"
+      - "traefik.http.routers.wa-${INSTANCE}-oauth.priority=100"
+      - "traefik.http.routers.wa-${INSTANCE}-oauth.entrypoints=websecure"
+      - "traefik.http.routers.wa-${INSTANCE}-oauth.tls.certresolver=myresolver"
+      - "traefik.http.routers.wa-${INSTANCE}-oauth.service=wa-${INSTANCE}-mcp-svc"
       # Upload endpoint — Bearer auth enforced inside the app (same MCP_AUTH_TOKEN).
       - "traefik.http.routers.wa-${INSTANCE}-upload.rule=Host(`${PUBLIC_DOMAIN}`) && Path(`/${INSTANCE}/upload`)"
       - "traefik.http.routers.wa-${INSTANCE}-upload.priority=100"

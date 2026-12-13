@@ -19,6 +19,7 @@ import { registerMonitoringTools } from "./mcp/tools/monitoring.ts";
 import { registerSendingTools } from "./mcp/tools/sending.ts";
 import type { ToolDeps } from "./mcp/tools/types.ts";
 import { registerWebhooksTools } from "./mcp/tools/webhooks.ts";
+import { createOAuthConnector } from "./oauth.ts";
 
 /**
  * Server-level routing hint surfaced to clients under "MCP Server Instructions".
@@ -63,6 +64,8 @@ export async function startMcpServer(
   // check below fails closed on its own as well (src/listener-auth.ts).
   const authToken = readAuthToken();
   const allowNoAuth = allowsNoAuth();
+  const transport = (process.env.MCP_TRANSPORT ?? "stdio").toLowerCase();
+  const oauth = transport === "stdio" ? undefined : createOAuthConnector(authToken);
   const warning = openEndpointWarning(authToken, allowNoAuth);
   if (warning) mcpLogger.warn(warning);
 
@@ -70,8 +73,11 @@ export async function startMcpServer(
     name: "whatsapp-baileys-ts",
     version: "0.3.0",
     instructions: buildServerInstructions(identity),
-    authenticate: async (request) => authenticateMcpRequest(request, authToken, allowNoAuth),
+    authenticate: async (request) =>
+      authenticateMcpRequest(request, authToken, allowNoAuth, oauth?.resourceMetadata),
   });
+
+  if (oauth) oauth.mount(server.getApp());
 
   const deps: ToolDeps = { mcpLogger, waLogger, identity };
 
@@ -115,7 +121,6 @@ TABLE webhook_subscriptions (
     },
   });
 
-  const transport = (process.env.MCP_TRANSPORT ?? "stdio").toLowerCase();
   if (transport === "stdio") {
     mcpLogger.info("FastMCP server configured. Starting (stdio)...");
     await server.start();
