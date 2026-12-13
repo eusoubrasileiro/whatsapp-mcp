@@ -139,7 +139,7 @@ export function createOAuthConnector(
 
     const now = Date.now();
     for (const [value, code] of codes) {
-      if (code.expiresAt <= now) codes.delete(value);
+      if (hasExpired(code, now)) codes.delete(value);
     }
     const code = randomValue();
     codes.set(code, { ...grant, expiresAt: now + CODE_LIFETIME_MS });
@@ -165,7 +165,7 @@ export function createOAuthConnector(
     if (
       form.get("grant_type") !== "authorization_code" ||
       !code ||
-      code.expiresAt <= Date.now() ||
+      hasExpired(code, Date.now()) ||
       code.clientId !== form.get("client_id") ||
       code.redirectUri !== form.get("redirect_uri") ||
       !/^[A-Za-z0-9._~-]{43,128}$/.test(verifier) ||
@@ -193,6 +193,10 @@ export function createOAuthConnector(
       app.post(`${line}/oauth/token`, (c) => exchange(c.req.raw));
     },
   };
+}
+
+function hasExpired(code: Code, now: number): boolean {
+  return code.expiresAt <= now;
 }
 
 function sha256(value: string): Buffer {

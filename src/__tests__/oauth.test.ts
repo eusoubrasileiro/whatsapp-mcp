@@ -136,6 +136,38 @@ describe("the line's OAuth connector", () => {
     expect((await register(app, OTHER_CALLBACK)).status).toBe(201);
   });
 
+  it("limits registration bodies to 16 KiB", async () => {
+    const app = start();
+    const body = JSON.stringify({ redirect_uris: [CALLBACK] }).padEnd(16 * 1024);
+    const send = (content: string) =>
+      app.request(REGISTER, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: content,
+      });
+    expect((await send(body)).status).toBe(201);
+    expect((await send(`${body} `)).status).toBe(400);
+  });
+
+  it.each([
+    "http://wa.example.com/pessoal",
+    "https://wa.example.com/pessoal/mcp",
+    "https://user@wa.example.com/pessoal",
+  ])("refuses invalid issuer %s", (OAUTH_ISSUER_URL) => {
+    expect(() => start({ OAUTH_ISSUER_URL })).toThrow("OAUTH_ISSUER_URL");
+  });
+
+  it.each([
+    "http://claude.ai/api/mcp/auth_callback",
+    "https://user@claude.ai/api/mcp/auth_callback",
+    "https://user:pw@claude.ai/api/mcp/auth_callback",
+    "https://claude.ai/api/mcp/auth_callback#fragment",
+  ])("refuses invalid callback %s", (OAUTH_REDIRECT_URIS) => {
+    expect(() => start({ OAUTH_ISSUER_URL: ISSUER, OAUTH_REDIRECT_URIS })).toThrow(
+      "OAUTH_REDIRECT_URIS",
+    );
+  });
+
   it("uses the configured redirect allowlist", async () => {
     const app = start({ OAUTH_ISSUER_URL: ISSUER, OAUTH_REDIRECT_URIS: `  ${OTHER_CALLBACK}  ` });
     expect((await register(app, CALLBACK)).status).toBe(400);
@@ -244,11 +276,13 @@ describe("the line's OAuth connector", () => {
     ["response_type", "token"],
     ["code_challenge_method", "plain"],
     ["code_challenge", ""],
+    ["code_challenge", "not-an-s256-challenge"],
   ])("authorize refuses %s=%j", async (name, value) => {
     const app = start();
     const res = await app.request(authorizeUrl(await registerClaude(app), { [name]: value }));
     expect(res.status).toBe(400);
     expect(res.headers.get("location")).toBeNull();
+    expect(await res.text()).not.toContain("<form");
   });
 
   it("does not enable an OAuth connector on a line without an access key", async () => {
