@@ -50,22 +50,30 @@ export function authenticateMcpRequest(
   request: { headers: IncomingHttpHeaders } | undefined,
   token: string | undefined,
   allowNoAuth: boolean,
+  resourceMetadata?: string,
 ): Record<string, never> {
   if (!request) return {};
   if (token === undefined) {
     if (allowNoAuth) return {};
-    throw new Response(null, { status: 401, statusText: "MCP_AUTH_TOKEN is not set" });
+    throw unauthorized("MCP_AUTH_TOKEN is not set", resourceMetadata);
   }
   const header = request.headers.authorization;
   const raw = Array.isArray(header) ? header[0] : header;
   if (!raw?.startsWith("Bearer ")) {
-    throw new Response(null, {
-      status: 401,
-      statusText: "Missing or invalid Authorization header",
-    });
+    throw unauthorized("Missing or invalid Authorization header", resourceMetadata);
   }
   if (raw.slice(7) !== token) {
-    throw new Response(null, { status: 401, statusText: "Invalid token" });
+    throw unauthorized("Invalid token", resourceMetadata);
   }
   return {};
+}
+
+function unauthorized(statusText: string, resourceMetadata: string | undefined): Response {
+  return new Response(null, {
+    status: 401,
+    statusText,
+    headers: resourceMetadata
+      ? { "www-authenticate": `Bearer resource_metadata="${resourceMetadata}"` }
+      : undefined,
+  });
 }
