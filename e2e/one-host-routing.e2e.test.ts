@@ -252,7 +252,10 @@ describe("two numbers and the hub behind one host, on Traefik", () => {
         servers[label] = await startServer({
           s3: true,
           dataDir,
-          env: appServerEnv(rendered[label], stores[label]),
+          env: {
+            ...appServerEnv(rendered[label], stores[label]),
+            ...pick(rendered[label], ["OAUTH_ISSUER_URL", "OAUTH_REDIRECT_URIS"]),
+          },
         });
       }),
     );
@@ -314,8 +317,8 @@ describe("two numbers and the hub behind one host, on Traefik", () => {
       const written = Object.entries(config.http.routers);
       const loaded = (await proxy.routers()).filter((router) => router.provider === "file");
 
-      // Per number: mcp, upload, stream and its own media route; shared: the hub.
-      expect(written).toHaveLength(LABELS.length * 4 + 1);
+      // Per number: mcp, upload, stream, media and two OAuth routers. The hub is shared.
+      expect(written).toHaveLength(LABELS.length * 6 + 1);
       expect(loaded.map((router) => router.name).sort()).toEqual(
         written.map(([name]) => `${name}@file`).sort(),
       );
@@ -374,6 +377,84 @@ describe("two numbers and the hub behind one host, on Traefik", () => {
         expect(res.sessionId).toBeNull();
       }
     });
+  });
+
+  it("oauth paths reach the label's container", async () => {
+    const callback = "https://claude.ai/api/mcp/auth_callback";
+    for (const label of LABELS) {
+      const issuer = url(`/${label}`);
+      const resourcePath = `/.well-known/oauth-protected-resource/${label}/mcp`;
+      const serverPath = `/.well-known/oauth-authorization-server/${label}`;
+      const denied = await proxy.fetch(`${issuer}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(initializeRequest),
+      });
+      expect(denied.status).toBe(401);
+      expect(denied.headers.get("www-authenticate")).toBe(
+        `Bearer resource_metadata="${url(resourcePath)}"`,
+      );
+      for (const path of [resourcePath, `/${label}/.well-known/oauth-protected-resource`]) {
+        const resource = await proxy.fetch(url(path));
+        expect(resource.status).toBe(200);
+        expect(await resource.json()).toMatchObject({
+          resource: `${issuer}/mcp`,
+          authorization_servers: [issuer],
+        });
+      }
+      for (const path of [serverPath, `/${label}/.well-known/oauth-authorization-server`]) {
+        const discovery = await proxy.fetch(url(path));
+        expect(discovery.status).toBe(200);
+        expect(await discovery.json()).toMatchObject({ issuer });
+      }
+
+      const registration = await proxy.fetch(`${issuer}/oauth/register`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ redirect_uris: [callback] }),
+      });
+      expect(registration.status).toBe(201);
+      const { client_id: clientId } = await registration.json();
+      const verifier = secret(32);
+      const query = new URLSearchParams({
+        client_id: clientId,
+        redirect_uri: callback,
+        response_type: "code",
+        code_challenge_method: "S256",
+        code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+      });
+      const authorizeUrl = `${issuer}/oauth/authorize?${query}`;
+      const page = await proxy.fetch(authorizeUrl);
+      expect(page.status).toBe(200);
+      expect(await page.text()).toContain(label);
+      const wrongLine = await proxy.fetch(authorizeUrl, {
+        method: "POST",
+        body: new URLSearchParams({ access_key: servers[OTHER[label]].token }),
+      });
+      expect(wrongLine.status).toBe(401);
+
+      const authorized = await proxy.fetch(authorizeUrl, {
+        method: "POST",
+        body: new URLSearchParams({ access_key: servers[label].token }),
+      });
+      expect(authorized.status).toBe(302);
+      const code = new URL(authorized.headers.get("location") ?? "").searchParams.get("code");
+      const exchanged = await proxy.fetch(`${issuer}/oauth/token`, {
+        method: "POST",
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          code: code ?? "",
+          code_verifier: verifier,
+          redirect_uri: callback,
+          client_id: clientId,
+        }),
+      });
+      expect(exchanged.status).toBe(200);
+      expect(await exchanged.json()).toEqual({
+        access_token: servers[label].token,
+        token_type: "Bearer",
+      });
+    }
   });
 
   describe.each(LABELS)("2. %s takes uploads at its own path, under its own prefix", (label) => {
