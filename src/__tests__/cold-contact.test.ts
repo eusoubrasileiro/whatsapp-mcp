@@ -119,6 +119,16 @@ describe("assertNotColdContact", () => {
     ).toThrow(/never messaged/i);
   });
 
+  it.each(["5511900000099@hosted", "10000000000099@hosted.lid"])(
+    "gates %s, Baileys 7's hosted form of a person, like any other person",
+    (jid) => {
+      const hasInbound = vi.fn(() => false);
+
+      expect(() => assertNotColdContact(jid, { env: {}, hasInbound })).toThrow(/never messaged/i);
+      expect(hasInbound).toHaveBeenCalledWith(jid);
+    },
+  );
+
   it("leaves an unknown address space alone rather than guessing", () => {
     const hasInbound = vi.fn(() => false);
 
