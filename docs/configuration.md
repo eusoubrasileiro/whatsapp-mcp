@@ -13,6 +13,7 @@ variables only the deploy files read are [below](#deploy-file-variables).
 |----------|---------|-------------|
 | `WHATSAPP_MCP_DATA_DIR` | `.` | Base directory for `auth_info/`, `data/`, and pino log files |
 | `LOG_LEVEL` | `info` | Pino log level |
+| `MESSAGES_TIME_ZONE` | _(process zone, UTC in Docker)_ | IANA zone (e.g. `America/Sao_Paulo`) that `get_messages_today` uses for midnight and that date-only `from_date`/`to_date` are read in. An unknown name falls back to the process zone. |
 | `MCP_TRANSPORT` | `stdio` | `stdio` or `httpstream` (the Docker image sets `httpstream`) |
 | `MCP_HOST` | `127.0.0.1` | Bind host when `MCP_TRANSPORT=httpstream` |
 | `MCP_PORT` | `3001` | Bind port when `MCP_TRANSPORT=httpstream` (the Docker image sets `39001`) |
