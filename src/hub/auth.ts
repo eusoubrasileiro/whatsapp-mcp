@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { writeFileAtomic } from "../atomic-write.ts";
 import type { SendNtfy } from "../ntfy.ts";
 import { HubConfigError } from "./config.ts";
 
@@ -168,15 +169,14 @@ export function createPinGate(options: PinGateOptions): PinGate {
     return id === null ? null : hmac(`csrf:${id}:${label}:unlink`).digest("hex");
   }
 
-  /** Drops what no longer matters, then writes the file whole (temp file, then rename). */
+  /** Drops what no longer matters, then writes the file whole (synced temp file, then rename). */
   function persist(at: number): void {
     for (const [key, bucket] of Object.entries(counters.addresses)) {
       bucket.failures = bucket.failures.filter((f) => at - f < ADDRESS_LIMIT.windowMs);
       if (bucket.failures.length === 0 && bucket.lockedUntil <= at) delete counters.addresses[key];
     }
-    const temp = `${file}.tmp`;
-    fs.writeFileSync(temp, JSON.stringify(counters), { mode: 0o600 });
-    fs.renameSync(temp, file);
+    // Synced before the rename, so a power cut can't empty the file and reset the lockout.
+    writeFileAtomic(file, JSON.stringify(counters), 0o600);
   }
 
   function notifyLocked(): void {

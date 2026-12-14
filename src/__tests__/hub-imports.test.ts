@@ -71,8 +71,9 @@ describe("the hub's import graph", () => {
     );
   });
 
-  it("reaches nothing in src/ but the hub itself, the push-notification helper and its identity reader", () => {
-    const allowed = ["ntfy.ts", "instance-identity.ts"];
+  it("reaches nothing in src/ but the hub itself, the push-notification helper, its identity reader and the file writer", () => {
+    // atomic-write.ts imports node:fs and node:path only.
+    const allowed = ["ntfy.ts", "instance-identity.ts", "atomic-write.ts"];
     const outside = relative.filter(
       (file) => !file.startsWith(`hub${path.sep}`) && !allowed.includes(file),
     );
