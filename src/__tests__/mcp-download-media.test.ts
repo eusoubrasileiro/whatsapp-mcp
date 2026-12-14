@@ -493,4 +493,58 @@ describe("executeDownloadMedia", () => {
     });
     expect(result.content.every((c: any) => c.type !== "image")).toBe(true);
   });
+  describe("download size limit", () => {
+    const tooBig = 100 * 1024 * 1024 + 1;
+
+    it("refuses a file above MEDIA_DOWNLOAD_MAX_MB before downloading it", async () => {
+      vi.mocked(getMessageById).mockReturnValue(
+        makeMediaMessage({
+          mimetype: "video/mp4",
+          media_type: "video",
+          file_length: tooBig,
+        }) as any,
+      );
+
+      await expect(
+        executeDownloadMedia(logger, { message_id: "msg-001", chat_jid: "5511@s.whatsapp.net" }),
+      ).rejects.toThrow(/above the 100 MiB download limit/);
+      expect(downloadMedia).not.toHaveBeenCalled();
+      expect(putMedia).not.toHaveBeenCalled();
+    });
+
+    it("refuses to read a large cached file back for transcription", async () => {
+      vi.mocked(getMessageById).mockReturnValue(
+        makeMediaMessage({
+          mimetype: "audio/ogg",
+          media_type: "audio",
+          file_length: tooBig,
+          media_object_key: "t/default/5511@s.whatsapp.net/msg-001.ogg",
+        }) as any,
+      );
+
+      await expect(
+        executeDownloadMedia(logger, { message_id: "msg-001", chat_jid: "5511@s.whatsapp.net" }),
+      ).rejects.toThrow(/download limit/);
+      expect(getMediaBytes).not.toHaveBeenCalled();
+    });
+
+    it("still returns the link for a large file that is already cached", async () => {
+      vi.mocked(getMessageById).mockReturnValue(
+        makeMediaMessage({
+          mimetype: "video/mp4",
+          media_type: "video",
+          file_length: tooBig,
+          media_object_key: "t/default/5511@s.whatsapp.net/msg-001.mp4",
+        }) as any,
+      );
+
+      const result = await executeDownloadMedia(logger, {
+        message_id: "msg-001",
+        chat_jid: "5511@s.whatsapp.net",
+      });
+
+      expect(result.content[0]).toMatchObject({ type: "resource_link" });
+      expect(getMediaBytes).not.toHaveBeenCalled();
+    });
+  });
 });
