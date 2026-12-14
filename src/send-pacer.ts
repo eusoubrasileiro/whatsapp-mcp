@@ -18,6 +18,7 @@
  */
 
 import { readNonNegativeNumber } from "./env-config.ts";
+import type { SendHistoryStore } from "./send-history-store.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -141,9 +142,23 @@ function defaultSleep(ms: number): Promise<void> {
  */
 let history: number[] = [];
 
-/** Test helper: forget every recorded send. */
+/**
+ * Where the history survives a restart. Without it the hourly cap starts from
+ * zero every time the process comes back, which is exactly when a crash loop or
+ * a redeploy is most likely to be followed by a burst of queued sends.
+ */
+let store: SendHistoryStore | undefined;
+
+/** Load the history from `next` and save to it after every send. */
+export function useSendHistoryStore(next: SendHistoryStore): void {
+  store = next;
+  history = next.load();
+}
+
+/** Test helper: forget every recorded send and detach any store. */
 export function resetSendPacer(): void {
   history = [];
+  store = undefined;
 }
 
 /**
@@ -167,6 +182,7 @@ export async function applySendPacing(deps: PacerDeps = {}): Promise<number> {
   if (decision.action === "refuse") throw new Error(decision.reason);
 
   history.push(at + decision.waitMs);
+  store?.save(history);
   if (decision.waitMs > 0) await (deps.sleep ?? defaultSleep)(decision.waitMs);
   return decision.waitMs;
 }

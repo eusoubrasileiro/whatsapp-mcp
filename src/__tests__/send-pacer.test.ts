@@ -6,6 +6,7 @@ import {
   getSendRateLimitConfig,
   isSendRateLimitEnabled,
   resetSendPacer,
+  useSendHistoryStore,
 } from "../send-pacer.ts";
 
 const CONFIG = { minIntervalMs: 3000, jitterMs: 2000, perMinute: 10, perHour: 120 };
@@ -171,6 +172,21 @@ describe("applySendPacing", () => {
 
     await expect(applySendPacing(deps())).rejects.toThrow(/hour/i);
     expect(slept).toEqual([]);
+  });
+
+  it("keeps the hourly cap across a restart when a store is attached", async () => {
+    let saved: number[] = [];
+    const store = { load: () => [...saved], save: (h: number[]) => (saved = [...h]) };
+    useSendHistoryStore(store);
+    for (let i = 0; i < 120; i++) {
+      await applySendPacing(deps());
+    }
+    expect(saved).toHaveLength(120);
+
+    // A restarted process: empty memory, then the same store.
+    resetSendPacer();
+    useSendHistoryStore(store);
+    await expect(applySendPacing(deps())).rejects.toThrow(/hour/i);
   });
 
   it("is inert when the limiter is switched off", async () => {
