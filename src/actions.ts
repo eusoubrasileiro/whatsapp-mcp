@@ -19,6 +19,7 @@ import {
   updateMessageMediaObjectKey,
 } from "./database.ts";
 import { describeImage } from "./describe/vision.ts";
+import { assertMediaDownloadSize, readMediaDownloadMaxBytes } from "./media-download-limit.ts";
 import { publicUrlFor, putMedia } from "./storage.ts";
 import { toFlacMono16k } from "./transcribe/preprocess.ts";
 import { transcribeAudio } from "./transcribe/whisper.ts";
@@ -26,6 +27,7 @@ import { downloadMedia, socketState } from "./whatsapp.ts";
 import { renderImageDescription, renderTranscription } from "./xml.ts";
 
 export const MEDIA_INLINE_MAX_BYTES = Number(process.env.MEDIA_INLINE_MAX_BYTES ?? 5_242_880);
+const MEDIA_DOWNLOAD_MAX_BYTES = readMediaDownloadMaxBytes(process.env.MEDIA_DOWNLOAD_MAX_MB);
 
 /** True when the message's media is audio (regular audio or push-to-talk). */
 function isAudioMessage(message: {
@@ -108,6 +110,7 @@ export async function executeDownloadMedia(waLogger: Logger, params: DownloadMed
     cached = true;
     // Only fetch bytes when needed for an LLM call. Otherwise just return the cached link.
     if (shouldTranscribe || shouldDescribe) {
+      assertMediaDownloadSize(message_id, message.file_length, MEDIA_DOWNLOAD_MAX_BYTES);
       buffer = await fetchObjectBytes(message.media_object_key);
     } else {
       const linkBlock = {
@@ -133,6 +136,7 @@ export async function executeDownloadMedia(waLogger: Logger, params: DownloadMed
       return { content: [linkBlock, textBlock] };
     }
   } else {
+    assertMediaDownloadSize(message_id, message.file_length, MEDIA_DOWNLOAD_MAX_BYTES);
     const downloaded = await downloadMedia({
       logger: waLogger,
       mediaKey: message.media_key,
