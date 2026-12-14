@@ -8,6 +8,7 @@
  * machine. stdio needs no token: its caller is the process that started this server.
  */
 import type { IncomingHttpHeaders } from "node:http";
+import { isBearerOf } from "./bearer.ts";
 
 /** `MCP_AUTH_TOKEN`, or `undefined` when unset or blank. A set token is used exactly as given. */
 export function readAuthToken(env: NodeJS.ProcessEnv = process.env): string | undefined {
@@ -62,7 +63,7 @@ export function authenticateMcpRequest(
   if (!raw?.startsWith("Bearer ")) {
     throw unauthorized("Missing or invalid Authorization header", resourceMetadata);
   }
-  if (raw.slice(7) !== token) {
+  if (!isBearerOf(raw, token)) {
     throw unauthorized("Invalid token", resourceMetadata);
   }
   return {};

@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  isBearerOf,
-  MIN_HUB_SECRET_LENGTH,
-  readHubInstanceSecret,
-} from "../hub-instance-secret.ts";
+import { MIN_HUB_SECRET_LENGTH, readHubInstanceSecret } from "../hub-instance-secret.ts";
 import { recordingLogger } from "./helpers/recording-logger.ts";
 
 const SECRET = "s".repeat(MIN_HUB_SECRET_LENGTH);
@@ -42,26 +38,5 @@ describe("readHubInstanceSecret", () => {
     expect(lines[0]).toContain("HUB_INSTANCE_SECRET");
     expect(lines[0]).not.toContain(short);
     expect(lines[0]).not.toContain("zzzz");
-  });
-});
-
-describe("isBearerOf", () => {
-  it("accepts exactly Bearer and the secret", () => {
-    expect(isBearerOf(`Bearer ${SECRET}`, SECRET)).toBe(true);
-  });
-
-  it.each([
-    ["no header", undefined],
-    ["an empty header", ""],
-    ["the scheme alone", "Bearer "],
-    ["no scheme", SECRET],
-    ["another scheme", `Basic ${SECRET}`],
-    ["a lower-case scheme", `bearer ${SECRET}`],
-    ["a wrong secret of the same length", `Bearer ${"t".repeat(MIN_HUB_SECRET_LENGTH)}`],
-    ["the start of the secret", `Bearer ${SECRET.slice(0, -1)}`],
-    ["the secret and more", `Bearer ${SECRET}x`],
-    ["the secret and a space", `Bearer ${SECRET} `],
-  ])("refuses %s", (_name, header) => {
-    expect(isBearerOf(header, SECRET)).toBe(false);
   });
 });
