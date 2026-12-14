@@ -72,30 +72,40 @@ export function mcpUrl(publicUrl: string, label: string): string {
 const TOKEN_PLACEHOLDER = "<token>";
 
 /** One titled snippet and the button that copies it. */
-function snippet(id: string, title: string, text: string, t: Strings): string {
+export function snippet(id: string, title: string, text: string, t: Strings): string {
   return `<div class="snippet">
 <p class="snippet-title">${escapeHtml(title)}</p>
 <div class="snippet-box"><pre class="code" id="${escapeHtml(id)}">${escapeHtml(text)}</pre><button class="copy" type="button" data-copy="${escapeHtml(id)}">${escapeHtml(t.connect.copy)}</button></div>
 </div>`;
 }
 
-/** The collapsed "connect a client" block: the address and the two documented config forms. */
-function renderConnect(view: InstanceView, publicUrl: string, t: Strings): string {
-  const url = mcpUrl(publicUrl, view.label);
-  const name = `whatsapp-${view.label}`;
+/** The address and the two documented config forms, with `token` (or the placeholder) filled in. */
+export function connectSnippets(
+  label: string,
+  publicUrl: string,
+  token: string,
+  t: Strings,
+): string {
+  const url = mcpUrl(publicUrl, label);
+  const name = `whatsapp-${label}`;
   const entry = `${JSON.stringify(name)}: ${JSON.stringify(
-    { type: "http", url, headers: { Authorization: `Bearer ${TOKEN_PLACEHOLDER}` } },
+    { type: "http", url, headers: { Authorization: `Bearer ${token}` } },
     null,
     2,
   )}`;
-  const command = `claude mcp add --transport http ${name} ${url} --header "Authorization: Bearer ${TOKEN_PLACEHOLDER}"`;
-  const id = (part: string) => `snip-${view.label}-${part}`;
+  const command = `claude mcp add --transport http ${name} ${url} --header "Authorization: Bearer ${token}"`;
+  const id = (part: string) => `snip-${label}-${part}`;
+  return `${snippet(id("url"), t.connect.addressTitle, url, t)}
+${snippet(id("entry"), t.connect.jsonTitle, entry, t)}
+${snippet(id("command"), t.connect.commandTitle, command, t)}`;
+}
+
+/** The collapsed "connect a client" block: the address and the two documented config forms. */
+function renderConnect(view: InstanceView, publicUrl: string, t: Strings): string {
   return `<details class="connect">
 <summary>${escapeHtml(t.connect.summary)}</summary>
 <div class="connect-body">
-${snippet(id("url"), t.connect.addressTitle, url, t)}
-${snippet(id("entry"), t.connect.jsonTitle, entry, t)}
-${snippet(id("command"), t.connect.commandTitle, command, t)}
+${connectSnippets(view.label, publicUrl, TOKEN_PLACEHOLDER, t)}
 <p class="token-note">${escapeHtml(t.connect.tokenNote)}</p>
 </div>
 </details>`;
@@ -107,10 +117,15 @@ interface CardContext {
   publicUrl: string;
   /** Whether the hub can unlink numbers: the card then links to the confirmation page. */
   canUnlink: boolean;
+  /** Whether the hub can list a number's connected apps: the card then links to that page. */
+  canManageApps: boolean;
   t: Strings;
 }
 
-function renderCard(view: InstanceView, { target, publicUrl, canUnlink, t }: CardContext): string {
+function renderCard(
+  view: InstanceView,
+  { target, publicUrl, canUnlink, canManageApps, t }: CardContext,
+): string {
   const showQr = view.state === "waiting_qr" && view.qr_rev !== null;
   const label = escapeHtml(view.label);
   const classes = view.label === target ? "card is-target" : "card";
@@ -124,8 +139,45 @@ function renderCard(view: InstanceView, { target, publicUrl, canUnlink, t }: Car
 <div class="qr-frame"><img class="qr-img" data-role="qr-img" width="512" height="512" alt="${escapeHtml(fill(t.scan.imageAlt, { label: view.label }))}"${showQr ? ` src="${escapeHtml(qrUrl(view))}"` : ""}></div>
 </div>
 ${renderConnect(view, publicUrl, t)}
+${canManageApps ? `<a class="apps-link" href="/_hub/apps/${label}">${escapeHtml(t.apps.open)}</a>` : ""}
 ${canUnlink ? `<a class="unlink-link" href="/_hub/unlink/${label}">${escapeHtml(t.unlink.open)}</a>` : ""}
 </article>`;
+}
+
+/** Copies a snippet when its button is pressed. Plain ES5; needs `T.connect` in scope. */
+const COPY_HANDLER = `function say(button, text) {
+  button.textContent = text;
+  clearTimeout(button.resetTimer);
+  button.resetTimer = setTimeout(function () { button.textContent = T.connect.copy; }, 2000);
+}
+function selectText(node) {
+  var range = document.createRange();
+  range.selectNodeContents(node);
+  var selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+document.addEventListener("click", function (event) {
+  var button = event.target && event.target.closest ? event.target.closest("[data-copy]") : null;
+  var source = button && document.getElementById(button.getAttribute("data-copy"));
+  if (!source) return;
+  var fallback = function () { selectText(source); say(button, T.connect.selected); };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(source.textContent).then(function () { say(button, T.connect.copied); }, fallback);
+  } else {
+    fallback();
+  }
+});`;
+
+/** The copy buttons alone, for a page that does not poll. */
+export function copyScript(t: Strings): string {
+  const words = JSON.stringify({
+    connect: { copy: t.connect.copy, copied: t.connect.copied, selected: t.connect.selected },
+  }).replace(/</g, "\\u003c");
+  return `(function () {
+var T = ${words};
+${COPY_HANDLER}
+})();`;
 }
 
 /** The page's own script: patches the cards from `/_hub/status.json`. Plain ES5, no dependencies. */
@@ -170,29 +222,7 @@ function patch(card, v) {
   var src = "/_hub/qr/" + v.label + ".png?rev=" + v.qr_rev;
   if (img.getAttribute("src") !== src) img.setAttribute("src", src);
 }
-function say(button, text) {
-  button.textContent = text;
-  clearTimeout(button.resetTimer);
-  button.resetTimer = setTimeout(function () { button.textContent = T.connect.copy; }, 2000);
-}
-function selectText(node) {
-  var range = document.createRange();
-  range.selectNodeContents(node);
-  var selection = window.getSelection();
-  selection.removeAllRanges();
-  selection.addRange(range);
-}
-document.addEventListener("click", function (event) {
-  var button = event.target && event.target.closest ? event.target.closest("[data-copy]") : null;
-  var source = button && document.getElementById(button.getAttribute("data-copy"));
-  if (!source) return;
-  var fallback = function () { selectText(source); say(button, T.connect.selected); };
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(source.textContent).then(function () { say(button, T.connect.copied); }, fallback);
-  } else {
-    fallback();
-  }
-});
+${COPY_HANDLER}
 var busy = false;
 var offline = document.getElementById("offline");
 function poll() {
@@ -219,21 +249,26 @@ if (target) target.scrollIntoView({ block: "start" });
 })();`;
 }
 
-function document(options: {
+export function document(options: {
   nonce: string;
   lang: string;
   title: string;
   body: string;
   script?: string;
+  /** Where the page sends the browser on by itself, at once. */
+  refreshTo?: string;
 }): string {
   const nonce = escapeHtml(options.nonce);
+  const refresh = options.refreshTo
+    ? `\n<meta http-equiv="refresh" content="0;url=${escapeHtml(options.refreshTo)}">`
+    : "";
   return `<!doctype html>
 <html lang="${escapeHtml(options.lang)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta name="robots" content="noindex">
+<meta name="robots" content="noindex">${refresh}
 <title>${escapeHtml(options.title)}</title>
 <style nonce="${nonce}">${STYLE}</style>
 </head>
@@ -256,6 +291,8 @@ export interface HubPageOptions {
   unknownLabel?: string | null;
   /** Show "unlink this number" on every card. Only when the hub holds the instances' secret. */
   canUnlink?: boolean;
+  /** Show "connected apps" on every card. Only when the hub holds the instances' secret. */
+  canManageApps?: boolean;
   t?: Strings;
 }
 
@@ -268,6 +305,7 @@ export function renderHubPage(options: HubPageOptions): string {
     target: options.target ?? null,
     publicUrl: options.publicUrl,
     canUnlink: options.canUnlink ?? false,
+    canManageApps: options.canManageApps ?? false,
     t,
   };
   const body = `<div class="wrap">

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import type { Server } from "node:http";
 import pino, { type Logger } from "pino";
 import { executeLogout } from "./actions.ts";
+import { appKeysFile, createAppKeys } from "./app-keys.ts";
 import { initializeDatabase, setDatabaseLogger } from "./database.ts";
 import { readHubInstanceSecret } from "./hub-instance-secret.ts";
 import { readInstanceIdentity } from "./instance-identity.ts";
@@ -115,14 +116,25 @@ export async function startServers(deps: StartServersDeps): Promise<RunningServe
     mcpLogger.info("S3 bucket ready.");
   }
 
+  // The hub's buttons (unlink, connected apps) reach this instance only when it holds the shared
+  // secret. A short secret is warned about and ignored, never fatal: refusing to start would take
+  // a number down.
+  const hubSecret = readHubInstanceSecret(process.env, mcpLogger);
+
+  // One key per connected app, so the line's own token never has to be handed out.
+  const appKeys = createAppKeys({
+    file: appKeysFile(),
+    onUnreadable: (reason) =>
+      mcpLogger.error(`${reason}: no app key works until it is fixed or removed`),
+  });
+
   // Start MCP server FIRST — stdio handshake must complete before any async network I/O
   mcpLogger.info("Starting MCP server...");
-  await startMcpServer(mcpLogger, waLogger, identity);
+  const { oauthRequests } = await startMcpServer(mcpLogger, waLogger, identity, {
+    appKeys,
+    hubApproval: hubSecret !== null,
+  });
   mcpLogger.info("MCP Server started and listening.");
-
-  // The hub's unlink button reaches this instance only when it holds the shared secret. A short
-  // secret is warned about and ignored, never fatal: refusing to start would take a number down.
-  const hubSecret = readHubInstanceSecret(process.env, mcpLogger);
 
   // QR status server — port 39002 by default. It has no page: the hub shows the QR.
   const qr = createQrServer(waLogger, getConnectionState, {
@@ -136,12 +148,17 @@ export async function startServers(deps: StartServersDeps): Promise<RunningServe
           run: async () => /^logged out/i.test(await executeLogout()),
         }
       : null,
+    apps: hubSecret ? { secret: hubSecret, keys: appKeys, requests: oauthRequests } : null,
   });
 
   // Upload server — only if S3 plane is enabled. Lets agents POST host-disk files and
   // get a public URL to pass to send_file.
   const upload = s3Enabled
-    ? createUploadServer(waLogger, { putUpload, authToken: readAuthToken() })
+    ? createUploadServer(waLogger, {
+        putUpload,
+        authToken: readAuthToken(),
+        acceptsAppKey: (key) => appKeys.verify(key),
+      })
     : null;
 
   // follow_chat WebSocket stream server — port 39004 by default. Backs the `follow_chat`

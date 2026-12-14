@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import pino, { type Logger } from "pino";
+import type { AppsClient } from "../../hub/apps.ts";
 import { createPinGate, type PinGate } from "../../hub/auth.ts";
 import { createPoller, type Poller } from "../../hub/poller.ts";
 import { createHubListener } from "../../hub/server.ts";
@@ -45,6 +46,8 @@ export interface HubHarnessOptions {
   unlinkTimeoutMs?: number;
   /** Where the hub logs. Defaults to silence. */
   logger?: Logger;
+  /** Turns the connected-apps and consent pages on, talking to this client. */
+  apps?: AppsClient;
 }
 
 export async function startHubHarness(options: HubHarnessOptions): Promise<HubHarness> {
@@ -80,6 +83,10 @@ export async function startHubHarness(options: HubHarnessOptions): Promise<HubHa
             timeoutMs: options.unlinkTimeoutMs,
           })
         : null,
+      apps: options.apps ?? null,
+      sendNtfy: async (message) => {
+        pushes.push(message);
+      },
       t: stringsFor(options.lang ?? "en"),
     }),
   );

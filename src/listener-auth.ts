@@ -44,13 +44,15 @@ export function openEndpointWarning(
 
 /**
  * FastMCP's `authenticate`: returns for an allowed request, throws a 401 `Response` otherwise.
- * `request` is `undefined` over stdio.
+ * `request` is `undefined` over stdio. Besides the line's own token, `isAppKey` lets in the key
+ * of a connected app (`app-keys.ts`); app keys work only while the line's own token is set.
  */
 export function authenticateMcpRequest(
   request: { headers: IncomingHttpHeaders } | undefined,
   token: string | undefined,
   allowNoAuth: boolean,
   resourceMetadata?: string,
+  isAppKey?: (key: string) => boolean,
 ): Record<string, never> {
   if (!request) return {};
   if (token === undefined) {
@@ -62,7 +64,8 @@ export function authenticateMcpRequest(
   if (!raw?.startsWith("Bearer ")) {
     throw unauthorized("Missing or invalid Authorization header", resourceMetadata);
   }
-  if (raw.slice(7) !== token) {
+  const given = raw.slice(7);
+  if (given !== token && !isAppKey?.(given)) {
     throw unauthorized("Invalid token", resourceMetadata);
   }
   return {};

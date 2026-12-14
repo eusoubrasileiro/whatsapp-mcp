@@ -22,6 +22,9 @@ export interface UploadServerOptions {
    */
   authToken?: string;
 
+  /** A connected app's key, accepted besides `authToken` (`app-keys.ts`). */
+  acceptsAppKey?: (key: string) => boolean;
+
   maxBytes?: number;
 }
 
@@ -90,7 +93,13 @@ export function createUploadServer(logger: Logger, options: UploadServerOptions)
     },
   ];
 
-  return http.createServer(createRouter(routes, { logger, bearerToken: options.authToken }));
+  return http.createServer(
+    createRouter(routes, {
+      logger,
+      bearerToken: options.authToken,
+      acceptsBearer: options.acceptsAppKey,
+    }),
+  );
 }
 
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
