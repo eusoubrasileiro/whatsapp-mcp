@@ -6,9 +6,9 @@ import { type E2eServer, startServer } from "./support/server.ts";
 
 /**
  * Regression for removing the `minio-init` job (`rc anonymous set download`): that policy let
- * anyone LIST the media bucket, and a RustFS that kept it would carry it forever. The app now
- * owns the bucket policy, and it must overwrite a permissive one at every start, so objects
- * are readable one by one but the bucket cannot be enumerated.
+ * anyone LIST the media bucket, and a RustFS that kept it would carry it forever. The bucket is
+ * now private: the app drops any bucket policy at every start, and serves each object only
+ * through a link it signed, which expires.
  *
  * Runs against the real dev RustFS (`pnpm test:e2e:deps`), in a bucket of its own.
  */
@@ -51,7 +51,7 @@ describe("the bucket policy the app sets at start", () => {
     expect((await listing()).status).toBe(200);
   });
 
-  it("replaces it with one that forbids listing but still serves each object", async () => {
+  it("drops it: nothing is listed or read anonymously, and a signed link serves the object", async () => {
     server = await startServer({ s3: true, env: bucketEnv(bucket) });
 
     expect((await listing()).status).toBe(403);
@@ -62,11 +62,11 @@ describe("the bucket policy the app sets at start", () => {
       body: bytes,
       headers: { authorization: `Bearer ${server.token}` },
     });
-    const { url } = await uploaded.json();
+    const { key, url } = await uploaded.json();
     expect(uploaded.status).toBe(200);
-    expect(url).toContain(`/${bucket}/t/`);
 
-    const object = await fetch(url);
+    expect((await fetch(`${DEV_S3_URL}/${bucket}/${key}`)).status).toBe(403);
+    const object = await fetch(server.media(url));
     expect(object.status).toBe(200);
     expect(Buffer.from(await object.arrayBuffer()).equals(bytes)).toBe(true);
     expect((await listing()).status).toBe(403);

@@ -8,7 +8,7 @@ import { readInstanceIdentity } from "./instance-identity.ts";
 import { assertListenersGuarded, readAuthToken } from "./listener-auth.ts";
 import { startMcpServer } from "./mcp.ts";
 import { createQrServer } from "./qr-server.ts";
-import { ensureBucketReady, putUpload } from "./storage.ts";
+import { ensureBucketReady, getMediaStream, putUpload } from "./storage.ts";
 import { createStreamServer } from "./stream/server.ts";
 import { streamTokens } from "./stream/token.ts";
 import { createUploadServer } from "./upload-server.ts";
@@ -111,7 +111,12 @@ export async function startServers(deps: StartServersDeps): Promise<RunningServe
 
   if (s3Enabled) {
     mcpLogger.info("Ensuring S3 bucket is ready...");
-    await ensureBucketReady();
+    const bucket = await ensureBucketReady();
+    if (bucket && !bucket.privatePolicy) {
+      mcpLogger.warn(
+        "The media store refused to drop its bucket policy: remove any public-read policy by hand.",
+      );
+    }
     mcpLogger.info("S3 bucket ready.");
   }
 
@@ -139,9 +144,13 @@ export async function startServers(deps: StartServersDeps): Promise<RunningServe
   });
 
   // Upload server — only if S3 plane is enabled. Lets agents POST host-disk files and
-  // get a public URL to pass to send_file.
+  // get a signed URL to pass to send_file, and serves the signed media links (GET /media/t/…).
   const upload = s3Enabled
-    ? createUploadServer(waLogger, { putUpload, authToken: readAuthToken() })
+    ? createUploadServer(waLogger, {
+        putUpload,
+        getMedia: getMediaStream,
+        authToken: readAuthToken(),
+      })
     : null;
 
   // follow_chat WebSocket stream server — port 39004 by default. Backs the `follow_chat`

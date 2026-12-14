@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { DEV_S3_URL } from "./support/s3.ts";
 import { type E2eServer, startServer } from "./support/server.ts";
 
 /**
@@ -53,10 +54,17 @@ describe("POST /upload", () => {
     expect(body).toMatchObject({ mimetype: "image/png", size: bytes.length });
     expect(body.key).toMatch(/^t\/e2e-[0-9a-f]{8}\/uploads\/[0-9a-f-]{36}\.png$/);
 
-    const fetched = await fetch(body.url);
+    expect(body.url).toMatch(/\?exp=\d+&sig=[\w-]+$/);
+    const fetched = await fetch(server.media(body.url));
     expect(fetched.status).toBe(200);
     expect(fetched.headers.get("content-type")).toBe("image/png");
     expect(Buffer.from(await fetched.arrayBuffer()).equals(bytes)).toBe(true);
+
+    // Without its signature, the same path is refused, and the store itself serves nothing.
+    const bare = await fetch(server.media(body.url).split("?")[0] as string);
+    expect(bare.status).toBe(403);
+    const direct = await fetch(`${DEV_S3_URL}/amiticia-media/${body.key}`);
+    expect(direct.status).toBe(403);
   });
 
   it("rejects bytes that are not recognisable media with 415", async () => {

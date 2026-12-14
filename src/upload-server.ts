@@ -1,7 +1,11 @@
 import http, { type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import type { Logger } from "pino";
 import { createRouter, type Route } from "./http-router.ts";
 import { extFromMime, MAX_MEDIA_BYTES, sniffMimetype } from "./media-input.ts";
+import { verifyMediaLink } from "./media-link.ts";
+import { mimeFromExtension } from "./sniffed-media.ts";
 
 export interface UploadServerOptions {
   /**
@@ -23,7 +27,19 @@ export interface UploadServerOptions {
   authToken?: string;
 
   maxBytes?: number;
+
+  /**
+   * Reads one stored object for `GET /media/t/…`; `null` when the key is not there. Without it
+   * the media route does not exist. The route serves an object only for a link whose signature
+   * and expiry check out (`media-link.ts`); the Bearer token is not asked for, since the links
+   * are handed to clients that fetch them without it.
+   */
+  getMedia?: (key: string) => Promise<NodeJS.ReadableStream | null>;
 }
+
+const MEDIA_PREFIX = "/media/";
+/** Every stored key starts with t/<tenant>/; nothing else is served, and no listing. */
+const MEDIA_KEY = /^t\/[^/]+\/.+$/;
 
 /**
  * Bridges the host-filesystem → remote-MCP-container gap for `send_file`.
@@ -90,7 +106,78 @@ export function createUploadServer(logger: Logger, options: UploadServerOptions)
     },
   ];
 
-  return http.createServer(createRouter(routes, { logger, bearerToken: options.authToken }));
+  const router = createRouter(routes, { logger, bearerToken: options.authToken });
+  const getMedia = options.getMedia;
+  if (!getMedia) return http.createServer(router);
+
+  return http.createServer((req, res) => {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    if (!url.pathname.startsWith(`${MEDIA_PREFIX}t/`)) return router(req, res);
+    void serveMedia(req, res, url, getMedia, logger);
+  });
+}
+
+function isServableKey(key: string): boolean {
+  if (!MEDIA_KEY.test(key) || key.includes("\\")) return false;
+  return key.split("/").every((segment) => segment !== "." && segment !== "..");
+}
+
+async function serveMedia(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+  getMedia: (key: string) => Promise<NodeJS.ReadableStream | null>,
+  logger: Logger,
+): Promise<void> {
+  const method = (req.method ?? "GET").toUpperCase();
+  if (method !== "GET" && method !== "HEAD") {
+    res.writeHead(405, { allow: "GET, HEAD", "content-type": "text/plain" });
+    res.end("method not allowed");
+    return;
+  }
+
+  let key: string;
+  try {
+    key = decodeURIComponent(url.pathname.slice(MEDIA_PREFIX.length));
+  } catch {
+    key = "";
+  }
+  const signed = verifyMediaLink(key, url.searchParams.get("exp"), url.searchParams.get("sig"));
+  if (!isServableKey(key) || !signed) {
+    // One answer for a bad key, a bad signature and an expired link: nothing to tell them apart.
+    res.writeHead(403, { "content-type": "text/plain" });
+    res.end("link invalid or expired");
+    return;
+  }
+
+  try {
+    const stream = await getMedia(key);
+    if (!stream) {
+      res.writeHead(404, { "content-type": "text/plain" });
+      res.end("not found");
+      return;
+    }
+    const ext = key.split(".").pop() ?? "";
+    res.writeHead(200, {
+      "content-type": mimeFromExtension(ext) ?? "application/octet-stream",
+      "x-content-type-options": "nosniff",
+      "cache-control": "private, no-store",
+    });
+    if (method === "HEAD") {
+      (stream as Readable).destroy?.();
+      res.end();
+      return;
+    }
+    await pipeline(stream as Readable, res);
+  } catch (err) {
+    logger.error({ err, key }, "media read failed");
+    if (!res.headersSent) {
+      res.writeHead(500, { "content-type": "text/plain" });
+      res.end("internal error");
+    } else {
+      res.destroy();
+    }
+  }
 }
 
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {

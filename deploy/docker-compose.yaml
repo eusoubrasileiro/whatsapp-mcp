@@ -20,8 +20,9 @@
 # Routes on https://${PUBLIC_DOMAIN}:
 #   everything         → the hub :39002 (PIN-protected page; priority 1, so each number's own
 #                        /<label>/mcp, /upload, /stream and /media/t/ routers win)
-# The media store is not here: each number runs its own (docker-compose.instance.yaml), with
-# its own credentials, so this stack reads no store credential.
+# The media store is not here: each number runs its own private one
+# (docker-compose.instance.yaml), with its own credentials, so this stack reads no store
+# credential.
 #
 # Required env (deploy/.env):
 #   PUBLIC_DOMAIN         the one public hostname

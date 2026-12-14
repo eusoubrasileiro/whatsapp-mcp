@@ -25,6 +25,7 @@ services:
     ports:
       - "3001:3001"
       - "39002:39002"
+      - "39003:39003"
     depends_on:
       minio:
         condition: service_healthy
@@ -38,7 +39,9 @@ services:
       S3_BUCKET: amiticia-media
       S3_REGION: us-east-1
       S3_SKIP_POLICY: "false"
-      MEDIA_PUBLIC_BASE_URL: http://localhost:9000/amiticia-media
+      # The app's signed media route on the upload listener; the store is private.
+      MEDIA_PUBLIC_BASE_URL: http://localhost:39003/media
+      UPLOAD_SERVER_HOST: "0.0.0.0"
       TENANT_ID: default
       MCP_TRANSPORT: httpstream
       # Local development only: no MCP_AUTH_TOKEN, so the MCP endpoint and /upload accept anyone.

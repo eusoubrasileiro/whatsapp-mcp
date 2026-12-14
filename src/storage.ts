@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import * as Minio from "minio";
+import { signMediaKey } from "./media-link.ts";
 
 export interface MediaStorageClient {
   putObject(
@@ -35,25 +36,45 @@ function getBucket(): string {
   return process.env.S3_BUCKET ?? "amiticia-media";
 }
 
+/** Credentials are required: there is no fallback to a store's well-known default pair. */
+function readStoreCredentials(env: NodeJS.ProcessEnv = process.env): {
+  accessKey: string;
+  secretKey: string;
+} {
+  const accessKey = env.S3_ACCESS_KEY?.trim();
+  const secretKey = env.S3_SECRET_KEY?.trim();
+  if (!accessKey || !secretKey) {
+    throw new Error(
+      "S3_ACCESS_KEY and S3_SECRET_KEY must be set when S3_ENABLED=true (the store's own pair).",
+    );
+  }
+  return { accessKey, secretKey };
+}
+
 function getClient(): MediaStorageClient {
   if (_client) return _client;
   _client = new Minio.Client({
     endPoint: process.env.S3_ENDPOINT ?? "localhost",
     port: Number(process.env.S3_PORT ?? 9000),
     useSSL: parseBoolEnv(process.env.S3_USE_SSL, false),
-    accessKey: process.env.S3_ACCESS_KEY ?? "minioadmin",
-    secretKey: process.env.S3_SECRET_KEY ?? "minioadmin",
+    ...readStoreCredentials(),
   });
   return _client;
 }
 
-export function publicUrlFor(key: string): string {
-  const bucket = getBucket();
-  const base = (process.env.MEDIA_PUBLIC_BASE_URL ?? `http://localhost:9000/${bucket}`).replace(
-    /\/$/,
-    "",
-  );
-  return `${base}/${key}`;
+/**
+ * Where links to stored media start: `MEDIA_PUBLIC_BASE_URL`, else this server's own upload
+ * listener (`/media`), which serves an object only for a signed, unexpired link.
+ */
+export function mediaBaseUrl(): string {
+  const port = process.env.UPLOAD_SERVER_PORT ?? "39003";
+  return (process.env.MEDIA_PUBLIC_BASE_URL ?? `http://localhost:${port}/media`).replace(/\/$/, "");
+}
+
+/** A link to one object that works until it expires (`MEDIA_LINK_TTL_S`, default one hour). */
+export function publicUrlFor(key: string, nowMs: number = Date.now()): string {
+  const { exp, sig } = signMediaKey(key, { nowMs });
+  return `${mediaBaseUrl()}/${key}?exp=${exp}&sig=${sig}`;
 }
 
 export async function putMedia(params: {
@@ -113,7 +134,28 @@ export async function getMediaBytes(key: string): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
-export async function ensureBucketReady(): Promise<void> {
+/**
+ * Stream one object, for the signed `/media` route. Resolves `null` when the key does not exist.
+ * The caller has already checked the link's signature.
+ */
+export async function getMediaStream(key: string): Promise<NodeJS.ReadableStream | null> {
+  try {
+    return await getClient().getObject(getBucket(), key);
+  } catch (err) {
+    const code = (err as { code?: string } | null)?.code;
+    if (code === "NoSuchKey" || code === "NotFound") return null;
+    throw err;
+  }
+}
+
+/**
+ * Creates the bucket when missing and makes sure it is private. Versions before signed links set
+ * a public-read policy at every start; an empty policy deletes it, so a store that was public
+ * becomes private at the first start of this version. `S3_SKIP_POLICY=true` leaves the policy
+ * untouched. Returns false when the store refused to drop the policy: the app still starts (a
+ * number must not go down over it), and the caller logs the warning.
+ */
+export async function ensureBucketReady(): Promise<{ privatePolicy: boolean }> {
   const client = getClient();
   const bucket = getBucket();
   const region = process.env.S3_REGION ?? "us-east-1";
@@ -124,18 +166,13 @@ export async function ensureBucketReady(): Promise<void> {
     await client.makeBucket(bucket, region);
   }
 
-  if (!skipPolicy) {
-    const policy = JSON.stringify({
-      Version: "2012-10-17",
-      Statement: [
-        {
-          Effect: "Allow",
-          Principal: "*",
-          Action: "s3:GetObject",
-          Resource: `arn:aws:s3:::${bucket}/*`,
-        },
-      ],
-    });
-    await client.setBucketPolicy(bucket, policy);
+  if (skipPolicy) return { privatePolicy: true };
+  try {
+    await client.setBucketPolicy(bucket, "");
+    return { privatePolicy: true };
+  } catch (err) {
+    const code = (err as { code?: string } | null)?.code;
+    if (code === "NoSuchBucketPolicy") return { privatePolicy: true };
+    return { privatePolicy: false };
   }
 }

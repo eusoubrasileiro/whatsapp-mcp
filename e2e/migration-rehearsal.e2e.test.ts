@@ -44,6 +44,12 @@ const renderPessoal = (extra: Record<string, string> = {}) => {
   return service;
 };
 
+/**
+ * One link key for both servers, as the owner's MEDIA_LINK_SECRET would be: a link handed out
+ * before the move still opens after it (each server has its own MCP token here).
+ */
+const LINK_SECRET = randomBytes(32).toString("hex");
+
 /** The settings a number's container gets that the app reads, taken from the rendered service. */
 const appEnvFrom = (service: ReturnType<typeof renderPessoal>) => {
   const env = service.environment ?? {};
@@ -52,6 +58,7 @@ const appEnvFrom = (service: ReturnType<typeof renderPessoal>) => {
     INSTANCE_LABEL: env.INSTANCE_LABEL as string,
     INSTANCE_DESCRIPTION: env.INSTANCE_DESCRIPTION as string,
     ...bucketEnv(bucket),
+    MEDIA_LINK_SECRET: LINK_SECRET,
   };
 };
 
@@ -79,7 +86,7 @@ beforeAll(async () => {
   const today = await startServer({
     s3: true,
     dataDir,
-    env: { TENANT_ID: "default", ...bucketEnv(bucket) },
+    env: { TENANT_ID: "default", ...bucketEnv(bucket), MEDIA_LINK_SECRET: LINK_SECRET },
   });
   try {
     await registerWebhook(today, "https://hooks.example.invalid/rehearsal");
@@ -134,13 +141,13 @@ describe("the personal number moves to an instance with its data in place", () =
     try {
       expect(await webhookUrls(server)).toEqual(["https://hooks.example.invalid/rehearsal"]);
 
-      const old = await fetch(oldObject.url);
+      const old = await fetch(server.media(oldObject.url));
       expect(old.status).toBe(200);
       expect(Buffer.from(await old.arrayBuffer()).equals(oldObject.bytes)).toBe(true);
 
       const fresh = await uploadPng(server);
       expect(fresh.key).toMatch(/^t\/default\/uploads\/[0-9a-f-]{36}\.png$/);
-      const served = await fetch(fresh.url);
+      const served = await fetch(server.media(fresh.url));
       expect(Buffer.from(await served.arrayBuffer()).equals(fresh.bytes)).toBe(true);
     } finally {
       await server.stop();
