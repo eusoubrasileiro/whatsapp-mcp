@@ -588,6 +588,27 @@ describe("createAppLoggers", () => {
     expect(logText(nested, "mcp-logs.txt")).not.toContain("hello-wa");
   });
 
+  it("rotates a log file that is already too large when it starts", async () => {
+    fs.writeFileSync(path.join(dir, "wa-logs.txt"), "old-line\n".repeat(50));
+
+    const { waLogger } = createAppLoggers(dir, { maxBytes: 100 });
+    waLogger.info("fresh-line");
+
+    await vi.waitFor(() => expect(logText(dir, "wa-logs.txt")).toContain("fresh-line"));
+    expect(logText(dir, "wa-logs.txt")).not.toContain("old-line");
+    expect(logText(dir, "wa-logs.txt.1")).toContain("old-line");
+  });
+
+  it("rotates a log file that grows too large while running", async () => {
+    const { mcpLogger } = createAppLoggers(dir, { maxBytes: 200, checkMs: 20 });
+    for (let i = 0; i < 10; i++) mcpLogger.info(`before-${i}`);
+
+    await vi.waitFor(() => expect(logText(dir, "mcp-logs.txt.1")).toContain("before-9"));
+    mcpLogger.info("after-rotation");
+    await vi.waitFor(() => expect(logText(dir, "mcp-logs.txt")).toContain("after-rotation"));
+    expect(logText(dir, "mcp-logs.txt")).not.toContain("before-0");
+  });
+
   it("writes ISO timestamps", async () => {
     const { waLogger, mcpLogger } = createAppLoggers(dir);
     waLogger.info("stamped");

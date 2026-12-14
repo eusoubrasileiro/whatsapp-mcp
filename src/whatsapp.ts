@@ -315,8 +315,11 @@ async function doStartConnection(logger: P.Logger, attemptId: number): Promise<v
                 chatId: parsed.chat_jid,
                 fromMe: parsed.is_from_me,
                 sender: parsed.sender,
+                // The text itself stays in the database: a log file is kept longer and
+                // copied more widely than the message store, so it gets the length only.
+                contentLength: parsed.content.length,
               },
-              `Storing message: ${parsed.content.substring(0, 50)}...`,
+              "Storing message",
             );
             storeMessage(parsed);
             // Outbound webhook push: live messages only (notify), not history

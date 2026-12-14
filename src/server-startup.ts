@@ -6,6 +6,7 @@ import { initializeDatabase, setDatabaseLogger } from "./database.ts";
 import { readHubInstanceSecret } from "./hub-instance-secret.ts";
 import { readInstanceIdentity } from "./instance-identity.ts";
 import { assertListenersGuarded, readAuthToken } from "./listener-auth.ts";
+import { LOG_CHECK_MS, readLogMaxBytes, rotateIfLarge } from "./log-files.ts";
 import { startMcpServer } from "./mcp.ts";
 import { createQrServer } from "./qr-server.ts";
 import { ensureBucketReady, putUpload } from "./storage.ts";
@@ -30,17 +31,32 @@ export interface AppLoggers {
   mcpLogger: Logger;
 }
 
-/** Creates `dataDir` (and parents) and one pino logger writing to a file in it per concern. */
-export function createAppLoggers(dataDir: string): AppLoggers {
+/**
+ * Creates `dataDir` (and parents) and one pino logger writing to a file in it per concern.
+ * Each file is rotated by size (`LOG_MAX_MB`, see `log-files.ts`) at start and while running.
+ */
+export function createAppLoggers(
+  dataDir: string,
+  opts: { maxBytes?: number; checkMs?: number } = {},
+): AppLoggers {
   fs.mkdirSync(dataDir, { recursive: true });
-  const create = (filename: string): Logger =>
-    pino(
+  const maxBytes = opts.maxBytes ?? readLogMaxBytes(process.env.LOG_MAX_MB);
+  const checkMs = opts.checkMs ?? LOG_CHECK_MS;
+  const create = (filename: string): Logger => {
+    const file = `${dataDir}/${filename}`;
+    rotateIfLarge(file, maxBytes);
+    const destination = pino.destination(file);
+    setInterval(() => {
+      if (rotateIfLarge(file, maxBytes)) destination.reopen();
+    }, checkMs).unref();
+    return pino(
       {
         level: process.env.LOG_LEVEL || "info",
         timestamp: pino.stdTimeFunctions.isoTime,
       },
-      pino.destination(`${dataDir}/${filename}`),
+      destination,
     );
+  };
   return { waLogger: create("wa-logs.txt"), mcpLogger: create("mcp-logs.txt") };
 }
 
