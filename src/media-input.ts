@@ -13,7 +13,7 @@ import {
   sniffMedia,
   sniffMimetype as sniffMimetypeImpl,
 } from "./sniffed-media.ts";
-import { publicUrlFor } from "./storage.ts";
+import { mediaBaseUrl } from "./storage.ts";
 
 export const MAX_MEDIA_BYTES = 16 * 1024 * 1024; // WhatsApp / WABA hard cap
 export const FETCH_TIMEOUT_MS = 15_000;
@@ -191,12 +191,13 @@ const MAX_REDIRECTS = 5;
 
 /**
  * True for a URL `/upload` handed out (`storage.ts` publicUrlFor) while the media store is on.
+ * Such a URL is signed and expires; the media route checks that, not this test.
  * Those are this server's own objects, and on a local stack they point at loopback, so they are
  * the one destination exempt from the address check; they are never redirected.
  */
 function isOwnStoreUrl(url: string): boolean {
   if (process.env.S3_ENABLED !== "true") return false;
-  return new URL(url).href.startsWith(new URL(publicUrlFor("")).href);
+  return new URL(url).href.startsWith(new URL(`${mediaBaseUrl()}/`).href);
 }
 
 function describeFailure(url: string, err: unknown): string {

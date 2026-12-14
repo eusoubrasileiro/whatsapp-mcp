@@ -41,12 +41,14 @@ variables only the deploy files read are [below](#deploy-file-variables).
 | `S3_ENDPOINT` | `localhost` | S3 endpoint hostname. Prod: `whatsapp-mcp-<label>-minio`, the container name of the number's own RustFS (never the bare service name `minio`: on the proxy network that name is shared by every number's store, and with other stacks). Dev: `minio`. |
 | `S3_PORT` | `9000` | Port for the S3 endpoint. Always `9000` for the RustFS sidecar. |
 | `S3_USE_SSL` | `false` | Always `false` — Traefik terminates TLS in front of RustFS; the app talks to RustFS in-cluster over HTTP. |
-| `S3_ACCESS_KEY` | `minioadmin` | S3 access key. Prod: the number's own `MINIO_ROOT_USER`. |
-| `S3_SECRET_KEY` | `minioadmin` | S3 secret key. Prod: the number's own `MINIO_ROOT_PASSWORD`. |
-| `S3_BUCKET` | `amiticia-media` | Bucket name. The app creates it at start and sets a policy that allows reading one object by its key and nothing else (no listing). There is no init container. |
+| `S3_ACCESS_KEY` | _(required when `S3_ENABLED=true`)_ | S3 access key: the store's own pair, never a shared default (the app refuses to start without it). Dev: `minioadmin`, the dev store's. Prod: the number's own `MINIO_ROOT_USER`. |
+| `S3_SECRET_KEY` | _(required when `S3_ENABLED=true`)_ | S3 secret key, as above. Dev: `minioadmin`. Prod: the number's own `MINIO_ROOT_PASSWORD`. |
+| `S3_BUCKET` | `amiticia-media` | Bucket name. The app creates it at start and keeps it private: it deletes any bucket policy, so nothing is listed or read anonymously. There is no init container. |
 | `S3_REGION` | `us-east-1` | Bucket region (cosmetic for RustFS; SDK still requires it). |
-| `S3_SKIP_POLICY` | `false` | Keep `false` — RustFS accepts `setBucketPolicy`, so the app sets the public-read policy at boot. |
-| `MEDIA_PUBLIC_BASE_URL` | _(derived from endpoint)_ | Public base URL prefix for media. Dev: `http://localhost:9000/amiticia-media`. Prod: `https://wa.example.com/<label>/media` (Traefik path-based route, see `deploy/docker-compose.instance.yaml`). |
+| `S3_SKIP_POLICY` | `false` | Keep `false`: the app then deletes any bucket policy at boot (a public-read one left by an older version included). `true` leaves the store's policy as it is. |
+| `MEDIA_PUBLIC_BASE_URL` | `http://localhost:<UPLOAD_SERVER_PORT>/media` | Base of the media links the tools hand out. Each link is `<base>/<key>?exp=…&sig=…`, signed by the app, and the app serves it on its upload port at `/media/t/…`. Dev: `http://localhost:39003/media`. Prod: `https://wa.example.com/<label>/media` (Traefik path-based route, see `deploy/docker-compose.instance.yaml`). |
+| `MEDIA_LINK_TTL_S` | `3600` | How long a media link stays valid, in seconds (1 to 604800). |
+| `MEDIA_LINK_SECRET` | _(derived from `MCP_AUTH_TOKEN`)_ | Key that signs media links, 32 characters or more. By default it is derived from the token, so rotating the token also ends every link handed out before. |
 | `TENANT_ID` | `default` | Object key prefix: `t/{tenantId}/…`. One WhatsApp account per instance, so one tenant. The deploy files set it to the number's label; a number that was installed before labels existed keeps `default`, so its stored media keeps its keys. |
 | `MEDIA_INLINE_MAX_BYTES` | `5242880` | Max file size (bytes) for inline `imageContent`/`audioContent` in tool response. |
 | `SEND_ACK_WAIT_MS` | `3000` | How long `send_message` / `send_file` wait for a server rejection ack before declaring the send accepted. Observed ack latency is ~40 ms, so the default carries ~75× headroom. `0` disables the wait (restores fire-and-forget: a refused send reports success again). |

@@ -14,6 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { EGRESS_BLOCKED_EXIT_CODE } from "./no-egress.ts";
+import { E2E_MEDIA_BASE } from "./s3.ts";
 
 const here = import.meta.dirname;
 const SERVE = path.join(here, "serve.ts");
@@ -41,7 +42,7 @@ const S3_ENV = {
   S3_BUCKET: "amiticia-media",
   S3_REGION: "us-east-1",
   S3_SKIP_POLICY: "false",
-  MEDIA_PUBLIC_BASE_URL: "http://localhost:9000/amiticia-media",
+  MEDIA_PUBLIC_BASE_URL: E2E_MEDIA_BASE,
 };
 
 export interface E2eServer {
@@ -55,6 +56,8 @@ export interface E2eServer {
   streamUrl: string;
   /** The Bearer token the MCP endpoint and `/upload` require. */
   token: string;
+  /** A signed media link the server handed out, pointed at this server's upload port. */
+  media(url: string): string;
   /** The server's `WHATSAPP_MCP_DATA_DIR` (SQLite file at `data/whatsapp.db`). */
   dataDir: string;
   /**
@@ -219,6 +222,11 @@ async function launchServer(
     streamUrl: `http://127.0.0.1:${ready.stream}`,
     token,
     dataDir,
+    media(url: string) {
+      if (ready.upload === null) throw new Error("media links need startServer({ s3: true })");
+      if (!url.startsWith(`${E2E_MEDIA_BASE}/`)) throw new Error(`not a media link: ${url}`);
+      return `http://127.0.0.1:${ready.upload}/media${url.slice(E2E_MEDIA_BASE.length)}`;
+    },
     async stop() {
       if (child.exitCode === null && child.signalCode === null) {
         child.kill("SIGTERM");

@@ -19,10 +19,10 @@ number labelled `<label>`, the stack publishes:
   (`whatsapp-mcp-<label>:39004`). Scoped short-lived token gate enforced inside the app; the
   token rides the query string (`?token=…`). See
   [`docs/agent-presence-stream-recipe.md`](../docs/agent-presence-stream-recipe.md).
-- `https://wa.example.com/<label>/media/t/<key>` — public media URLs served by that number's
-  own RustFS container (path-rewrite via Traefik to
-  `whatsapp-mcp-<label>-minio:9000/amiticia-media/t/<key>`). A key of one number is not found
-  under another number's label.
+- `https://wa.example.com/<label>/media/t/<key>?exp=…&sig=…` — signed media links, served by
+  that number's app on its upload port (`whatsapp-mcp-<label>:39003`), which checks the
+  signature and expiry and then reads the object from its own private store. A link of one
+  number does not open under another number's label.
 
 A number's own status port (`:39002`: `/health`, `/live`, `/qr.png`) is **not** routed
 publicly. The hub reads it over the Docker network; you read it with `docker exec`.
@@ -267,8 +267,8 @@ Afterwards, the same day:
 - an external monitor on `/health` or `/live` now gets the hub's PIN form. Point it at
   `https://wa.example.com/<label>/upload` — see [Monitoring](#monitoring). Connection loss is
   still pushed by ntfy, with `[<label>]` in the title;
-- media links that were handed out as `https://<old MCP host>/media/…` no longer resolve; the
-  objects are still there, under `https://wa.example.com/<label>/media/…`.
+- media links that were handed out before no longer open; the objects are still there, and
+  `download_media` returns a fresh signed link under `https://wa.example.com/<label>/media/…`.
 
 **Rollback**, any time after `docker stop whatsapp-mcp`: `docker rm -f` the new containers
 (`whatsapp-mcp-<label>`, `whatsapp-mcp-<label>-minio`, `whatsapp-mcp-hub`), `git checkout` the
@@ -320,7 +320,7 @@ docker compose --env-file .env.<label> config | grep -E 'container_name|source: 
 install -d -m 750 /storage/whatsapp-mcp-<label>/minio
 chown --reference=/storage/whatsapp-mcp/minio /storage/whatsapp-mcp-<label>/minio
 docker compose --env-file .env.<label> up -d --wait minio      # its store only; the number stays online,
-                                                               # but its media links answer 403 from here
+                                                               # but its media links fail from here
                                                                # until the last line of this step
 docker stop whatsapp-mcp-<label>                               # offline from here
 # /root/store-copy.env (chmod 600): source = the old store with the old pair, destination =
@@ -355,21 +355,20 @@ number; `--show-keys` prints the failing ones).
 **Rehearse on the host first.** Before step B, do it to a label no number uses: copy one env
 file to `.env.<throwaway>`, set `INSTANCE` and a new pair in it, create its directory, start
 **only its store** (`up -d --wait minio`, never without the service name, or compose starts a
-third app), fetch `https://wa.example.com/<throwaway>/media/t/x` (403 `AccessDenied` is the
-new store answering on its own route; 404 `NoSuchKey` is the old shared store, so the route is
-not in place), and run `copy` and `verify` into that store with `time` in front. That proves
-the store, the route and the tool on that host and prints how long the copy takes, with no
-number stopped. The source is only read, and the copies are not public: a store whose app never
-started has no bucket policy. Then `docker compose --env-file .env.<throwaway> down` and
+third app), and run `copy` and `verify` into that store with `time` in front. That proves the
+store and the tool on that host and prints how long the copy takes, with no number stopped.
+The source is only read, and the copies are not public: stores have no route and no bucket
+policy. Then `docker compose --env-file .env.<throwaway> down` and
 remove its env file and directory.
 
 No number needs a new QR scan: no step touches an `auth_info` directory, and the `diff` in
 step A shows that nothing but the store pair changed in a number's settings. Check each number
-as after any redeploy, then fetch one of its old media links, and the same path under another
-number's label — the first answers 200, the second 404.
+as after any redeploy, then ask `download_media` for one of its old messages and fetch the
+link it returns, and the same link under another number's label — the first answers 200, the
+second 403.
 
-**Until the old copies are removed** they also remain in the store on the old directory,
-readable at `/<label of that number>/media/t/<other label>/<key>` by whoever holds the full key.
+**Until the old copies are removed** they also remain in the store on the old directory, and
+the number that owns that store can still hand out links to them.
 Remove them when the move has settled, with the source pointed at that store and its new pair:
 `run verify`, then `run remove-source --confirm t/<label>/`. It removes nothing unless every
 object is found identical in the destination.
@@ -449,19 +448,20 @@ number's own store: the `minio` service (runs RustFS) of its compose project, co
 `whatsapp-mcp-<label>-minio`, with its own credentials (`MINIO_ROOT_USER` /
 `MINIO_ROOT_PASSWORD` in `.env.<label>`, in no other file). The bucket is `amiticia-media` in
 every store and the keys start with `t/<label>/` (`TENANT_ID`). The app creates the bucket at
-start and sets a policy that allows reading one object by its key and nothing else. Public
-URLs look like:
+start and keeps it private: it deletes any bucket policy, so nothing in it is listed or read
+without the store's credentials. Media links look like:
 
 ```
-https://wa.example.com/<label>/media/t/<label>/<sanitizedJid>/<msgId>.<ext>
+https://wa.example.com/<label>/media/t/<label>/<sanitizedJid>/<msgId>.<ext>?exp=<unix s>&sig=<hmac>
 ```
 
-Each store carries its own Traefik router: `/<label>/media/<key>` is rewritten to
-`whatsapp-mcp-<label>-minio:9000/amiticia-media/<key>` via a `replacepathregex` middleware, and
-only paths that name an object key (`/<label>/media/t/…`) are routed. So a key of one number
-is not found under another number's label, and a request for the bucket itself (a listing)
-never reaches a store and gets the hub's PIN form. There is **no** extra DNS record, **no**
-subdomain, **no** managed cloud bucket.
+The store has no Traefik route. The app's own router sends `/<label>/media/t/…` to its upload
+port, where the app checks the link's signature and expiry and streams the object from its
+store. A link stays valid for `MEDIA_LINK_TTL_S` seconds (default 3600); the key that signs it
+is `MEDIA_LINK_SECRET`, or one derived from `MCP_AUTH_TOKEN`, so rotating the token ends every
+link handed out before. A request for the bucket itself (a listing) matches no media route
+and gets the hub's PIN form. There is **no** extra DNS record, **no** subdomain, **no** managed
+cloud bucket.
 
 Storage is bind-mounted at `<data>/minio` — `/storage/whatsapp-mcp-<label>/minio`, or under the
 directory `INSTANCE_DATA_DIR` names — so an offsite backup of a number's data tree covers its
@@ -488,9 +488,9 @@ cd /opt/whatsapp-mcp/deploy
 docker compose --env-file .env.<label> ps
 # expect: whatsapp-mcp-<label> Up (healthy), whatsapp-mcp-<label>-minio Up (healthy)
 
-# Traefik route to this number's store
+# the media route reaches this number's app, which refuses an unsigned link
 curl -sS -o /dev/null -w "%{http_code}\n" https://wa.example.com/<label>/media/t/probe-does-not-exist
-# expect 404 (Not Found from RustFS) — proves routing is wired
+# expect 403 (link invalid or expired), never the PIN form
 
 # no listing
 curl -sS -o /dev/null -w "%{http_code}\n" "https://wa.example.com/<label>/media/?list-type=2"
@@ -501,7 +501,7 @@ docker inspect --format '{{.HostConfig.Memory}}' whatsapp-mcp-<label>-minio
 # expect 157286400 (150 MiB)
 ```
 
-After a backfill (`scripts/backfill-media.sh`, only for deployments older than the media plane), pick any row with `media_object_key IS NOT NULL` and `curl -I` its public URL — should return `HTTP/2 200`.
+After a backfill (`scripts/backfill-media.sh`, only for deployments older than the media plane), call `download_media` for any row with `media_object_key IS NOT NULL` and `curl -I` the link it returns — should return `HTTP/2 200`.
 
 ## Troubleshooting
 
@@ -513,9 +513,10 @@ After a backfill (`scripts/backfill-media.sh`, only for deployments older than t
 | The hub card reads "mismatch" | The container answering at that address reports a different label | Fix `HUB_INSTANCES` (or its `label=http://host:port` address) |
 | The hub container keeps restarting | A required `HUB_*` value is missing or unusable, or `pin-attempts.json` is damaged | `docker logs whatsapp-mcp-hub` names the variable (never its value). For a damaged file: read it, then move it away from `/storage/whatsapp-mcp-hub` — that resets the wrong-PIN counters |
 | The PIN form says to wait | Too many wrong PINs: 5 from one address locks it for 15 minutes, 20 from anywhere locks the form for 60 minutes (one ntfy push) | Wait. The lock survives a restart on purpose |
-| `/<label>/media/t/<key>` returns 404 but the key exists | The key is under another prefix (a migrated number keeps `t/default/`), or it belongs to another number: each label reaches only its own store | `docker compose --env-file .env.<label> config \| grep TENANT_ID`; try the link under the label that produced it |
-| `/<label>/media/t/<key>` returns 403 / `AccessDenied` | Bucket policy not applied | The app's `ensureBucketReady()` runs at boot and sets the policy; check `docker logs whatsapp-mcp-<label>` for `setBucketPolicy` errors |
-| `/<label>/media/t/<key>` shows the PIN form (401) | That number's store container is down, so its media route is gone and the hub catches the path | `docker ps --filter name=whatsapp-mcp-<label>-minio`; `docker logs whatsapp-mcp-<label>-minio` |
+| `/<label>/media/t/<key>?exp=…&sig=…` returns 404 | The key is under another prefix (a migrated number keeps `t/default/`), or the object is gone from this number's store | `docker compose --env-file .env.<label> config \| grep TENANT_ID` |
+| A media link returns 403 "link invalid or expired" | It expired (`MEDIA_LINK_TTL_S`), it has no `exp`/`sig` (a link handed out before signed links), it belongs to another number, or the token was rotated since | Ask the tool for the media again: `download_media` returns a fresh link |
+| The app logs that the store refused to drop its bucket policy | The store keeps a public-read policy from an older version | `docker exec whatsapp-mcp-<label>-minio` and remove the bucket's anonymous policy by hand |
+| `/<label>/media/t/<key>` shows the PIN form (401) | That number's app container is down, so its media route is gone and the hub catches the path | `docker ps --filter name=whatsapp-mcp-<label>`; `docker logs whatsapp-mcp-<label>` |
 | A number's store keeps restarting, or the number never starts ("dependency failed to start") | The store cannot write to its directory (created by Docker, owned by root), or it was stopped for using more memory than its ceiling | `chown -R 10001:10001 <data>/minio`; `docker inspect --format '{{.State.OOMKilled}}' whatsapp-mcp-<label>-minio`, and raise `STORE_MEM_LIMIT` if it reads `true` |
 | HTTP 401 with the correct Bearer | `.env.<label>` drifted from clients, or the client is using another number's token | Rotate + resync that number's clients |
 | ntfy push never arrives | Topic unsubscribed, `NTFY_TOPIC_URL` empty, or non-ASCII in title | Check the env file, subscribe topic in ntfy app, `grep ntfy /data/wa-logs.txt` |

@@ -30,9 +30,10 @@
 #   OAuth discovery and sign-in → port 39001 (its exact public paths reach the app intact)
 #   /<label>/upload   → port 39003 (host-disk file upload, Bearer auth enforced by the app)
 #   /<label>/stream   → port 39004 (follow_chat WebSocket stream, token-gated by the app)
-#   /<label>/media/t/… → this number's own store, port 9000 (public read of one object;
-#                       rewritten into the bucket). The bucket root and a listing are NOT
-#                       routed here: they fall through to the hub.
+#   /<label>/media/t/… → port 39003, the app's signed media route: one object, only for a link
+#                       the app signed and that has not expired (MEDIA_LINK_TTL_S). The store
+#                       itself is not routed and its bucket is private. The bucket root and a
+#                       listing are NOT routed here: they fall through to the hub.
 # Port 39002 (status, QR page) is not routed: the hub reads it over the Docker network and
 # links to /<label>.
 #
@@ -61,6 +62,9 @@
 #                         process exits for `restart: unless-stopped` (default 600; 0 = off)
 #   WATCHDOG_MAX_RESTARTS self-restarts allowed per rolling 6 h (default 3; 0 = alert only)
 #   STORE_MEM_LIMIT       memory ceiling of this number's store (default 150m)
+#   MEDIA_LINK_TTL_S      lifetime of a media link in seconds (default 3600, at most a week)
+#   MEDIA_LINK_SECRET     key that signs media links, 32+ characters (default: derived from
+#                         MCP_AUTH_TOKEN, so rotating the token voids every link)
 name: whatsapp-mcp-${INSTANCE:?set INSTANCE in this number's env file}
 
 services:
@@ -122,6 +126,8 @@ services:
       S3_REGION: us-east-1
       S3_SKIP_POLICY: "false"
       MEDIA_PUBLIC_BASE_URL: https://${PUBLIC_DOMAIN}/${INSTANCE}/media
+      MEDIA_LINK_TTL_S: ${MEDIA_LINK_TTL_S:-}
+      MEDIA_LINK_SECRET: ${MEDIA_LINK_SECRET:-}
       TENANT_ID: ${TENANT_ID:-${INSTANCE}}
       # ── Audio transcription + image description (download_media flags) ──
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
@@ -186,6 +192,17 @@ services:
       - "traefik.http.routers.wa-${INSTANCE}-upload.middlewares=wa-${INSTANCE}-strip"
       - "traefik.http.routers.wa-${INSTANCE}-upload.service=wa-${INSTANCE}-upload-svc"
       - "traefik.http.services.wa-${INSTANCE}-upload-svc.loadbalancer.server.port=39003"
+      # Media links — served by the upload listener, which checks each link's signature and
+      # expiry; the store behind it is private and not routed. Every object key starts with
+      # t/<tenant>/, so requiring /media/t/ keeps the bare /media path off this router. Priority
+      # 110, as the store's route had: while a host is being moved off the old shared store, whose
+      # router matches any label at priority 100, this number's own route wins.
+      - "traefik.http.routers.wa-${INSTANCE}-media.rule=Host(`${PUBLIC_DOMAIN}`) && PathPrefix(`/${INSTANCE}/media/t/`)"
+      - "traefik.http.routers.wa-${INSTANCE}-media.priority=110"
+      - "traefik.http.routers.wa-${INSTANCE}-media.entrypoints=websecure"
+      - "traefik.http.routers.wa-${INSTANCE}-media.tls.certresolver=myresolver"
+      - "traefik.http.routers.wa-${INSTANCE}-media.middlewares=wa-${INSTANCE}-strip"
+      - "traefik.http.routers.wa-${INSTANCE}-media.service=wa-${INSTANCE}-upload-svc"
       # follow_chat WebSocket presence stream — scoped short-lived token gate enforced inside the
       # app. Traefik forwards the Upgrade/Connection headers, so no extra config is needed for
       # the ws handshake.
@@ -226,22 +243,9 @@ services:
       timeout: 5s
       retries: 10
     labels:
-      - "traefik.enable=true"
-      - "traefik.docker.network=network_public"
-      # Public media route: https://${PUBLIC_DOMAIN}/<label>/media/t/<key> → this store's
-      # /amiticia-media/t/<key>. Every object key starts with t/<tenant>/, so requiring
-      # /media/t/ keeps the bucket root (and its ?list-type=2 listing) off this router: those
-      # fall through to the hub. Priority 110: while a host is being moved off the old shared
-      # store, whose router matches any label at priority 100, this number's own route wins.
-      - "traefik.http.routers.wa-${INSTANCE}-media.rule=Host(`${PUBLIC_DOMAIN}`) && PathPrefix(`/${INSTANCE}/media/t/`)"
-      - "traefik.http.routers.wa-${INSTANCE}-media.priority=110"
-      - "traefik.http.routers.wa-${INSTANCE}-media.entrypoints=websecure"
-      - "traefik.http.routers.wa-${INSTANCE}-media.tls.certresolver=myresolver"
-      - "traefik.http.routers.wa-${INSTANCE}-media.middlewares=wa-${INSTANCE}-media-rewrite"
-      - "traefik.http.routers.wa-${INSTANCE}-media.service=wa-${INSTANCE}-media-svc"
-      - "traefik.http.middlewares.wa-${INSTANCE}-media-rewrite.replacepathregex.regex=^/${INSTANCE}/media/(.*)"
-      - "traefik.http.middlewares.wa-${INSTANCE}-media-rewrite.replacepathregex.replacement=/amiticia-media/$$1"
-      - "traefik.http.services.wa-${INSTANCE}-media-svc.loadbalancer.server.port=9000"
+      # Not routed: the store is private, and the app serves media only through signed links
+      # (/<label>/media/t/… on the app's upload listener, above).
+      - "traefik.enable=false"
 
 networks:
   network_public:

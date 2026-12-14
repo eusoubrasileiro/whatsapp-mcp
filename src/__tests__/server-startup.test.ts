@@ -29,6 +29,7 @@ vi.mock("../webhooks/registry.ts", () => ({
 vi.mock("../storage.ts", () => ({
   ensureBucketReady: h.ensureBucketReady,
   putUpload: vi.fn(),
+  getMediaStream: vi.fn(),
 }));
 vi.mock("../mcp.ts", () => ({ startMcpServer: h.startMcpServer }));
 vi.mock("../whatsapp.ts", () => ({

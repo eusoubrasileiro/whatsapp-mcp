@@ -291,16 +291,25 @@ describe("a number's compose project: the app and its own store", () => {
     ]);
   });
 
-  it("adds OAuth settings and keeps the per-line store configuration", () => {
+  it("adds OAuth and media-link settings and keeps the per-line store configuration", () => {
     for (const env of [PESSOAL_ENV, instanceEnv("empresa")]) {
       const then = only(instance66(env), APP);
       const now = app(env);
       const was = then.environment ?? {};
       const is = now.environment ?? {};
 
-      const { OAUTH_ISSUER_URL, OAUTH_REDIRECT_URIS, ...existingSettings } = is;
+      const {
+        OAUTH_ISSUER_URL,
+        OAUTH_REDIRECT_URIS,
+        MEDIA_LINK_TTL_S,
+        MEDIA_LINK_SECRET,
+        ...existingSettings
+      } = is;
       expect(OAUTH_ISSUER_URL).toBe(`https://${HOST}/${env.INSTANCE}`);
       expect(OAUTH_REDIRECT_URIS).toBe("");
+      // Empty means the app's own defaults: one hour, and a key derived from the MCP token.
+      expect(MEDIA_LINK_TTL_S).toBe("");
+      expect(MEDIA_LINK_SECRET).toBe("");
       expect(Object.keys(existingSettings).sort()).toEqual(Object.keys(was).sort());
       expect(Object.keys(was).filter((key) => is[key] !== was[key])).toEqual(["S3_ENDPOINT"]);
       expect(is.S3_ENDPOINT).toBe(`whatsapp-mcp-${env.INSTANCE}-minio`);
@@ -311,7 +320,9 @@ describe("a number's compose project: the app and its own store", () => {
       expect(now.healthcheck).toEqual(then.healthcheck);
       expect(now.networks).toEqual(then.networks);
       const existingLabels = Object.entries(now.labels ?? {}).filter(
-        ([key]) => !key.startsWith(`traefik.http.routers.wa-${env.INSTANCE}-oauth`),
+        ([key]) =>
+          !key.startsWith(`traefik.http.routers.wa-${env.INSTANCE}-oauth`) &&
+          !key.startsWith(`traefik.http.routers.wa-${env.INSTANCE}-media`),
       );
       expect(Object.fromEntries(existingLabels)).toEqual(then.labels);
       expect(volumesOf(now)).toEqual(volumesOf(then));
@@ -399,6 +410,8 @@ describe("the personal number moving from the single-instance layout: data stays
     "HUB_INSTANCE_SECRET",
     "INSTANCE_DESCRIPTION",
     "INSTANCE_LABEL",
+    "MEDIA_LINK_SECRET",
+    "MEDIA_LINK_TTL_S",
     "OAUTH_ISSUER_URL",
     "OAUTH_REDIRECT_URIS",
     "UPLOAD_PUBLIC_URL",
@@ -551,6 +564,7 @@ describe("routes", () => {
 
       expect(Object.keys(traefik.routers).sort()).toEqual([
         `wa-${label}-mcp`,
+        `wa-${label}-media`,
         `wa-${label}-oauth`,
         `wa-${label}-oauth-discovery`,
         `wa-${label}-stream`,
@@ -610,48 +624,48 @@ describe("routes", () => {
   });
 
   it.each(["pessoal", "empresa"])(
-    "gives the %s store one media router on its own label, above the shared one of 66c793c",
+    "gives the %s app one signed-media router on its own label, above the shared one of 66c793c",
     (label) => {
       const env = label === "pessoal" ? PESSOAL_ENV : instanceEnv(label);
-      const media = traefikObjects(store(env));
+      const traefik = traefikObjects(app(env));
       const legacy = traefikObjects(only(shared66(), "minio")).routers["wa-media"];
 
-      expect(media.routers).toEqual({
-        [`wa-${label}-media`]: {
-          rule: `Host(\`${HOST}\`) && PathPrefix(\`/${label}/media/t/\`)`,
-          priority: "110",
-          entrypoints: "websecure",
-          "tls.certresolver": "myresolver",
-          middlewares: `wa-${label}-media-rewrite`,
-          service: `wa-${label}-media-svc`,
-        },
-      });
-      expect(media.middlewares).toEqual({
-        [`wa-${label}-media-rewrite`]: {
-          "replacepathregex.regex": `^/${label}/media/(.*)`,
-          "replacepathregex.replacement": "/amiticia-media/$$1",
-        },
-      });
-      expect(media.services).toEqual({
-        [`wa-${label}-media-svc`]: { "loadbalancer.server.port": "9000" },
+      expect(traefik.routers[`wa-${label}-media`]).toEqual({
+        rule: `Host(\`${HOST}\`) && PathPrefix(\`/${label}/media/t/\`)`,
+        priority: "110",
+        entrypoints: "websecure",
+        "tls.certresolver": "myresolver",
+        middlewares: `wa-${label}-strip`,
+        // The app checks each link's signature and expiry before it reads the private bucket.
+        service: `wa-${label}-upload-svc`,
       });
       // While a host is moved off the shared store, the number's own route must win.
-      expect(Number(media.routers[`wa-${label}-media`]?.priority)).toBeGreaterThan(
+      expect(Number(traefik.routers[`wa-${label}-media`]?.priority)).toBeGreaterThan(
         Number(legacy?.priority),
       );
     },
   );
 
-  it("rewrites a number's media path into the bucket, and only its own", () => {
-    const media = traefikObjects(store(instanceEnv("empresa")));
-    const rewrite = media.middlewares["wa-empresa-media-rewrite"] ?? {};
-    const regex = new RegExp(rewrite["replacepathregex.regex"] ?? "");
-    const replacement = (rewrite["replacepathregex.replacement"] ?? "").replace("$$1", "$1");
+  it.each(["pessoal", "empresa"])("gives the %s store no public route at all", (label) => {
+    const env = label === "pessoal" ? PESSOAL_ENV : instanceEnv(label);
+    const media = traefikObjects(store(env));
 
-    expect("/empresa/media/t/default/uploads/a.png".replace(regex, replacement)).toBe(
-      "/amiticia-media/t/default/uploads/a.png",
+    expect(store(env).labels?.["traefik.enable"]).toBe("false");
+    expect(media.routers).toEqual({});
+    expect(media.services).toEqual({});
+    expect(media.middlewares).toEqual({});
+  });
+
+  it("strips a number's media path to the app's /media/t/ route, and only its own", () => {
+    const strip = traefikObjects(app(instanceEnv("empresa"))).middlewares["wa-empresa-strip"];
+    const prefix = strip?.["stripprefix.prefixes"] ?? "";
+    const rule = traefikObjects(app(instanceEnv("empresa"))).routers["wa-empresa-media"]?.rule;
+
+    expect("/empresa/media/t/default/uploads/a.png".slice(prefix.length)).toBe(
+      "/media/t/default/uploads/a.png",
     );
-    expect(regex.test("/pessoal/media/t/default/uploads/a.png")).toBe(false);
+    expect(rule).toContain("/empresa/media/t/");
+    expect(rule).not.toContain("/pessoal/");
   });
 
   it("keeps each container's routers pointing only at services and middlewares of its own", () => {

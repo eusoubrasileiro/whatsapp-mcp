@@ -139,6 +139,6 @@ Guarantees:
   number's token is refused.
 - 16 MB hard cap (same as Baileys / WABA limit).
 - MIME sniffed from bytes — bodies that match no known format are rejected with HTTP 415 (junk / executables won't land in the bucket).
-- Object key: `t/{tenantId}/uploads/{uuid}.{ext}`. The public-read bucket policy makes the returned URL fetchable by the MCP container without any extra credential exchange.
+- Object key: `t/{tenantId}/uploads/{uuid}.{ext}`. The returned URL is a signed link that expires (`MEDIA_LINK_TTL_S`, default one hour); the bucket itself is private.
 
 The endpoint is exposed by `src/upload-server.ts` on `UPLOAD_SERVER_PORT` (default `39003`), only started when `S3_ENABLED=true`. Traefik route required (see `deploy/docker-compose.instance.yaml`): `wa.example.com/<label>/upload` → `whatsapp-mcp-<label>:39003`, with the `/<label>` prefix stripped.
