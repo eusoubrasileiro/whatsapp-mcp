@@ -55,13 +55,20 @@ the MCP signs but can't enforce the window; the receiver must).
 > link-local or other special-purpose range (IPv4 or IPv6), `localhost`, `*.localhost`, or a
 > single-label name such as a Docker service. Delivery checks the address it actually connects
 > to, so a public-looking name that resolves to an internal address is refused there. Delivery
-> follows no redirect, never reads the reply body, and gives up after 10 s. A subscriber that
+> follows no redirect, never reads the reply body, and gives up on an attempt after 10 s. A subscriber that
 > really runs on the private network beside this server is allowed by listing its exact host
 > name in `WEBHOOK_PRIVATE_HOSTS` (see [`configuration.md`](./configuration.md)); a webhook
 > already registered to an unlisted internal host stops receiving deliveries. Who may register
 > at all is still decided by the `MCP_AUTH_TOKEN` on the registration call.
 > `matchSubscriptions` is tenant-agnostic today (one WhatsApp account) — add a tenant
 > filter before onboarding a second tenant.
+
+**Retries.** A delivery that times out, loses its connection, or gets 408, 429 or a 5xx is
+tried again after 5 s and then after 30 s (three attempts in all). Any other 4xx, and a target
+the address policy refuses, is not retried. Each attempt carries `X-Webhook-Attempt` (1, 2, 3)
+and a fresh `X-Webhook-Timestamp`/signature over the same body, so a subscriber that saw an
+earlier attempt can drop the repeat by `message_id`. Retries live in memory: a restart in that
+window loses them.
 
 **Event payload** (POST body):
 
@@ -76,7 +83,7 @@ the MCP signs but can't enforce the window; the receiver must).
 > **Not yet a multi-tenant SaaS.** Subscriptions are tenant-tagged (`TENANT_ID`,
 > `default` today) so the data model is forward-ready, but serving multiple tenants
 > needs one WhatsApp link per tenant (multiple Baileys sockets) — a separate, larger
-> effort. Bearer→tenant mapping and durable retry/queue are also deferred.
+> effort. Bearer→tenant mapping and a durable retry queue are also deferred.
 
 ```sql
 -- Webhook subscriptions (outbound inbound-message push)

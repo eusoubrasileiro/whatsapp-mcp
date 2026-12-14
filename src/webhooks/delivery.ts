@@ -6,9 +6,10 @@
  */
 
 import { createHmac } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Logger } from "pino";
 
-import { outboundRequest } from "../outbound-http.ts";
+import { OutboundError, outboundRequest } from "../outbound-http.ts";
 import { buildInboundEvent } from "./event.ts";
 import { matchSubscriptions } from "./registry.ts";
 import { wasSentByUs } from "./sent-tracker.ts";
@@ -17,6 +18,23 @@ import type { InboundMessageInput, Subscription } from "./types.ts";
 
 /** A subscriber that has not answered by then is a failed delivery. */
 const DELIVERY_TIMEOUT_MS = 10_000;
+
+/**
+ * Waits before each retry of a failed delivery: three attempts in all, over about 35 s.
+ * Kept in memory only, so a restart in that window loses the retry.
+ */
+const DEFAULT_RETRY_DELAYS_MS: readonly number[] = [5_000, 30_000];
+
+/** A timeout, a dropped connection, 408, 429 or a 5xx may pass on a second try; a 4xx won't. */
+function isRetryable(failure: unknown): boolean {
+  if (failure instanceof OutboundError)
+    return failure.kind === "timeout" || failure.kind === "network";
+  if (typeof failure === "object" && failure !== null && "status" in failure) {
+    const status = (failure as { status: number }).status;
+    return status === 408 || status === 429 || status >= 500;
+  }
+  return false;
+}
 
 /** HMAC-SHA256 hex of `payload` keyed by `secret`. */
 export function signPayload(payload: string, secret: string): string {
@@ -42,7 +60,8 @@ export function isSelfChatJid(chatJid: string, ownUser: string | null | undefine
 /**
  * Deliver one event to one subscriber. Never throws. The POST goes through `outbound-http.ts`:
  * public addresses only unless the operator listed the host (`target-policy.ts`), no redirect
- * followed, the reply drained unread, 10 s at most.
+ * followed, the reply drained unread, 10 s at most per attempt. A timeout, a dropped connection,
+ * 408, 429 or a 5xx is retried after each of `retryDelaysMs` (default 5 s, then 30 s).
  *
  * Auth (when a secret is set):
  *  - `hmac` (default): `X-Webhook-Signature: sha256=<hmac(timestamp.body)>` plus
@@ -55,41 +74,73 @@ export async function deliverEvent(
   msg: InboundMessageInput,
   transcript: string | null,
   logger: Logger,
+  retryDelaysMs: readonly number[] = DEFAULT_RETRY_DELAYS_MS,
 ): Promise<void> {
+  let body: string;
   try {
-    const event = buildInboundEvent(sub, msg, transcript);
-    const body = JSON.stringify(event);
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-
-    if (sub.secret) {
-      if (sub.authMode === "bearer") {
-        headers.Authorization = `Bearer ${sub.secret}`;
-      } else {
-        const timestamp = String(Math.floor(Date.now() / 1000));
-        headers["X-Webhook-Timestamp"] = timestamp;
-        headers["X-Webhook-Signature"] =
-          `sha256=${signPayload(`${timestamp}.${body}`, sub.secret)}`;
-      }
-    }
-
-    const res = await outboundRequest(sub.targetUrl, {
-      method: "POST",
-      headers,
-      body,
-      timeoutMs: DELIVERY_TIMEOUT_MS,
-      maxBytes: 0,
-      maxRedirects: 0,
-      readBody: false,
-      ...deliveryPolicy(sub.targetUrl),
-    });
-    if (res.status < 200 || res.status >= 300) {
-      logger.warn({ status: res.status, subId: sub.id }, "webhook delivery returned non-2xx");
-      return;
-    }
-    logger.debug({ subId: sub.id, message_id: msg.id }, "webhook delivered");
+    body = JSON.stringify(buildInboundEvent(sub, msg, transcript));
   } catch (err) {
     logger.warn({ err, subId: sub.id }, "webhook delivery failed");
+    return;
   }
+
+  const attempts = retryDelaysMs.length + 1;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    let failure: unknown;
+    try {
+      const res = await outboundRequest(sub.targetUrl, {
+        method: "POST",
+        headers: deliveryHeaders(sub, body, attempt),
+        body,
+        timeoutMs: DELIVERY_TIMEOUT_MS,
+        maxBytes: 0,
+        maxRedirects: 0,
+        readBody: false,
+        ...deliveryPolicy(sub.targetUrl),
+      });
+      if (res.status >= 200 && res.status < 300) {
+        logger.debug({ subId: sub.id, message_id: msg.id, attempt }, "webhook delivered");
+        return;
+      }
+      failure = { status: res.status };
+    } catch (err) {
+      failure = err;
+    }
+
+    const retry = attempt < attempts && isRetryable(failure);
+    const fields =
+      failure instanceof Error
+        ? { err: failure, subId: sub.id, attempt }
+        : { status: (failure as { status: number }).status, subId: sub.id, attempt };
+    logger.warn(
+      { ...fields, willRetry: retry },
+      failure instanceof Error ? "webhook delivery failed" : "webhook delivery returned non-2xx",
+    );
+    if (!retry) return;
+    await sleep(retryDelaysMs[attempt - 1]);
+  }
+}
+
+/**
+ * Headers for one attempt. The HMAC timestamp is taken per attempt so a retry still passes
+ * the subscriber's freshness check. `X-Webhook-Attempt` counts from 1; the body (and its
+ * `message_id`) is the same on every attempt, so a subscriber can drop a repeat.
+ */
+function deliveryHeaders(sub: Subscription, body: string, attempt: number): Record<string, string> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "X-Webhook-Attempt": String(attempt),
+  };
+  if (sub.secret) {
+    if (sub.authMode === "bearer") {
+      headers.Authorization = `Bearer ${sub.secret}`;
+    } else {
+      const timestamp = String(Math.floor(Date.now() / 1000));
+      headers["X-Webhook-Timestamp"] = timestamp;
+      headers["X-Webhook-Signature"] = `sha256=${signPayload(`${timestamp}.${body}`, sub.secret)}`;
+    }
+  }
+  return headers;
 }
 
 export interface DispatchDeps<T extends InboundMessageInput = InboundMessageInput> {
