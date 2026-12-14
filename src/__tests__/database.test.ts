@@ -147,6 +147,19 @@ describe("database", () => {
       expect(chats[0].name).toBe("Alice");
     });
 
+    it("filters by query without regard to accents", () => {
+      storeChat({ jid: "a@s.whatsapp.net", name: "João" });
+      storeChat({ jid: "b@s.whatsapp.net", name: "Bob" });
+
+      expect(getChats(10, 0, "name", "joao", false).map((c) => c.name)).toEqual(["João"]);
+    });
+
+    it("takes % in the query literally", () => {
+      storeChat({ jid: "a@s.whatsapp.net", name: "Alice" });
+
+      expect(getChats(10, 0, "name", "%", false)).toEqual([]);
+    });
+
     it("includes last message when requested", () => {
       storeMessage(
         makeMessage({
@@ -506,6 +519,22 @@ describe("database", () => {
       const msgs = searchMessages("hello", "c1@s.whatsapp.net", null, null, 10, 0);
       expect(msgs).toHaveLength(1);
       expect(msgs[0].content).toBe("Hello world");
+    });
+
+    it("matches without regard to accents, either way round", () => {
+      storeMessage(
+        makeMessage({ id: "m4", chat_jid: "c2@s.whatsapp.net", content: "Reunião amanhã" }),
+      );
+      expect(searchMessages("reuniao", null, null, null, 10, 0).map((m) => m.id)).toEqual(["m4"]);
+      expect(searchMessages("AMANHÃ", null, null, null, 10, 0).map((m) => m.id)).toEqual(["m4"]);
+    });
+
+    it("takes % and _ in the query literally", () => {
+      storeMessage(
+        makeMessage({ id: "m5", chat_jid: "c2@s.whatsapp.net", content: "50% off_today" }),
+      );
+      expect(searchMessages("%", null, null, null, 10, 0).map((m) => m.id)).toEqual(["m5"]);
+      expect(searchMessages("50_", null, null, null, 10, 0)).toEqual([]);
     });
 
     it("returns empty for no match", () => {
