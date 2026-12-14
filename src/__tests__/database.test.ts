@@ -227,6 +227,26 @@ describe("database", () => {
       expect(contacts).toHaveLength(2);
     });
 
+    it("getContacts finds a named contact by its phone number", () => {
+      storeContact({ jid: "553198121645@s.whatsapp.net", name: "Ana" });
+      storeContact({ jid: "553199990000@s.whatsapp.net", name: "Bruno" });
+
+      expect(getContacts("9812", 50).map((c) => c.name)).toEqual(["Ana"]);
+      expect(getContacts("+55 31 9812-1645", 50).map((c) => c.name)).toEqual(["Ana"]);
+    });
+
+    it("getContacts finds a contact by push name when it has a saved name", () => {
+      storeContact({ jid: "a@s.whatsapp.net", name: "Ana", notify: "Aninha" });
+
+      expect(getContacts("aninha", 50).map((c) => c.name)).toEqual(["Ana"]);
+    });
+
+    it("searchDbForContacts finds a named contact by its phone number", () => {
+      storeContact({ jid: "553198121645@s.whatsapp.net", name: "Ana" });
+
+      expect(searchDbForContacts("31 98121645").map((c) => c.name)).toEqual(["Ana"]);
+    });
+
     it("getContacts filters by query", () => {
       storeContact({ jid: "a@s.whatsapp.net", name: "Alpha" });
       storeContact({ jid: "b@s.whatsapp.net", name: "Bravo" });

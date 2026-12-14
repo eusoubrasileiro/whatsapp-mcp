@@ -727,29 +727,43 @@ export function getMessagesAround(
   }
 }
 
+/**
+ * Match a contact on each of its name, push name, phone number and JID on its
+ * own. Matching only the display name (the first non-null of those) meant a
+ * saved contact could never be found by phone number. A query that is mostly
+ * a phone number ("+55 31 9812-1645") is also matched on its digits alone.
+ */
+function contactMatches(query: string): SQL {
+  const lower = `%${query.toLowerCase()}%`;
+  const matches: SQL[] = [
+    like(sql`LOWER(${schema.contacts.name})`, lower),
+    like(sql`LOWER(${schema.contacts.notify})`, lower),
+    like(schema.contacts.phoneNumber, `%${query}%`),
+    like(schema.contacts.jid, `%${query}%`),
+  ];
+  const digits = query.replace(/\D/g, "");
+  if (digits.length >= 4 && digits !== query) {
+    matches.push(
+      like(schema.contacts.phoneNumber, `%${digits}%`),
+      like(schema.contacts.jid, `%${digits}%`),
+    );
+  }
+  return or(...matches) as SQL;
+}
+
 export function searchDbForContacts(
   query: string,
   limit: number = 20,
 ): { jid: string; name: string | null }[] {
   const db = getDb();
   try {
-    const pattern = `%${query}%`;
-
     const rows = db
       .select({
         jid: schema.contacts.jid,
         display_name: sql`COALESCE(${schema.contacts.name}, ${schema.contacts.notify}, ${schema.contacts.phoneNumber}, ${schema.contacts.jid})`,
       })
       .from(schema.contacts)
-      .where(
-        and(
-          like(
-            sql`LOWER(COALESCE(${schema.contacts.name}, ${schema.contacts.notify}, ${schema.contacts.phoneNumber}, ${schema.contacts.jid}))`,
-            pattern.toLowerCase(),
-          ),
-          notStaleAlias(schema.contacts.jid),
-        ),
-      )
+      .where(and(contactMatches(query), notStaleAlias(schema.contacts.jid)))
       .limit(limit)
       .all();
 
@@ -941,12 +955,7 @@ export function getContacts(query?: string, limit: number = 50): { jid: string; 
 
     const filters: SQL[] = [notStaleAlias(schema.contacts.jid)];
     if (query) {
-      filters.push(
-        like(
-          sql`LOWER(COALESCE(${schema.contacts.name}, ${schema.contacts.notify}, ${schema.contacts.phoneNumber}, ${schema.contacts.jid}))`,
-          `%${query.toLowerCase()}%`,
-        ),
-      );
+      filters.push(contactMatches(query));
     }
     q = q.where(and(...filters));
 
