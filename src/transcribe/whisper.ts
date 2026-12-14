@@ -82,6 +82,9 @@ export interface TranscribeOptions {
   logger?: Logger;
 }
 
+/** Longest wait for one transcription, upload and answer included. */
+const WHISPER_TIMEOUT_MS = 120_000;
+
 export class TranscribeError extends Error {
   override cause?: unknown;
   constructor(message: string, cause?: unknown) {
@@ -167,17 +170,20 @@ export async function transcribeAudio(opts: TranscribeOptions): Promise<Transcri
   form.append("response_format", "verbose_json");
 
   let res: Response;
+  let body: string;
   try {
     res = await fetch(`${route.baseUrl}/audio/transcriptions`, {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}` },
       body: form,
+      // Covers the answer's body too: a provider that stalls mid-reply must not hold
+      // download_media (or a webhook's transcription) open for ever.
+      signal: AbortSignal.timeout(WHISPER_TIMEOUT_MS),
     });
+    body = (await res.text()).trim();
   } catch (err) {
     throw new TranscribeError(`${provider} Whisper request failed: ${(err as Error).message}`, err);
   }
-
-  const body = (await res.text()).trim();
   if (!res.ok) {
     throw new TranscribeError(`${provider} Whisper request failed: HTTP ${res.status} — ${body}`);
   }

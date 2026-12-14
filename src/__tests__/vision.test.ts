@@ -117,4 +117,24 @@ describe("describeImage", () => {
       describeImage({ buffer: Buffer.from([1]), mimetype: "image/png" }),
     ).rejects.toThrow(/no text content/);
   });
+
+  it("bounds the request with a timeout signal", async () => {
+    process.env.OPENROUTER_API_KEY = "k";
+    fetchMock.mockResolvedValue(okBody("x"));
+
+    await describeImage({ buffer: Buffer.from("x"), mimetype: "image/jpeg" });
+
+    expect(fetchMock.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("reports a timed-out request as a DescribeError", async () => {
+    process.env.OPENROUTER_API_KEY = "k";
+    fetchMock.mockRejectedValue(
+      new DOMException("The operation was aborted due to timeout", "TimeoutError"),
+    );
+
+    await expect(
+      describeImage({ buffer: Buffer.from("x"), mimetype: "image/jpeg" }),
+    ).rejects.toThrow(DescribeError);
+  });
 });
