@@ -31,6 +31,19 @@ type Signature = {
   mimetype: (buf: Buffer) => string;
 };
 
+/** ISO Base Media brands of HEIC photos (the iPhone camera's default format). */
+const HEIC_BRANDS = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis"]);
+
+/** The part that marks each Office Open XML format inside its ZIP. */
+const OFFICE_PARTS: readonly (readonly [string, string])[] = [
+  ["word/document.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+  ["xl/workbook.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+  [
+    "ppt/presentation.xml",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ],
+];
+
 const SIGNATURES: readonly Signature[] = [
   // PNG: 89 50 4E 47
   {
@@ -71,6 +84,9 @@ const SIGNATURES: readonly Signature[] = [
     test: (b) => b.length >= 12 && b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70,
     mimetype: (b) => {
       const brand = b.slice(8, 12).toString("ascii");
+      if (HEIC_BRANDS.has(brand)) return "image/heic";
+      if (brand === "mif1" || brand === "msf1") return "image/heif";
+      if (brand === "avif" || brand === "avis") return "image/avif";
       if (brand === "M4A ") return "audio/mp4";
       if (brand === "qt  ") return "video/quicktime";
       if (brand.startsWith("3gp")) return "video/3gpp";
@@ -96,6 +112,24 @@ const SIGNATURES: readonly Signature[] = [
       b[11] === 0x45,
     mimetype: () => "audio/wav",
   },
+  // AAC in ADTS frames: sync FFF with layer bits 00. Must come before MP3, whose
+  // frame-sync test would otherwise claim it.
+  {
+    test: (b) => b.length >= 2 && b[0] === 0xff && (b[1] & 0xf6) === 0xf0,
+    mimetype: () => "audio/aac",
+  },
+  // AMR voice notes: "#!AMR\n" (narrowband) or "#!AMR-WB\n" (wideband)
+  {
+    test: (b) => b.subarray(0, 5).toString("latin1") === "#!AMR",
+    mimetype: (b) =>
+      b.subarray(0, 9).toString("latin1") === "#!AMR-WB\n" ? "audio/amr-wb" : "audio/amr",
+  },
+  // ZIP: "PK\x03\x04". Office files are ZIPs; their part names sit uncompressed in
+  // the local file headers, so a plain search finds them.
+  {
+    test: (b) => b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04,
+    mimetype: (b) => OFFICE_PARTS.find(([part]) => b.includes(part))?.[1] ?? "application/zip",
+  },
   // MP3: frame header (FF Ex/Fx) or ID3v2 tag ("ID3")
   {
     test: (b) =>
@@ -117,6 +151,9 @@ const MIME_TO_EXT: Record<string, string> = {
   "image/png": "png",
   "image/gif": "gif",
   "image/webp": "webp",
+  "image/heic": "heic",
+  "image/heif": "heif",
+  "image/avif": "avif",
   "video/mp4": "mp4",
   "video/3gpp": "3gp",
   "video/quicktime": "mov",
@@ -125,8 +162,14 @@ const MIME_TO_EXT: Record<string, string> = {
   "audio/ogg": "ogg",
   "audio/wav": "wav",
   "audio/webm": "weba",
+  "audio/aac": "aac",
+  "audio/amr": "amr",
+  "audio/amr-wb": "awb",
   "application/pdf": "pdf",
   "application/zip": "zip",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
   "text/plain": "txt",
 };
 
