@@ -25,6 +25,7 @@ import {
   listPnChatJids,
   recordJidMapping,
   recordJidPair,
+  runInTransaction,
   setMetaValue,
   storeChat,
   storeContact,
@@ -239,38 +240,43 @@ async function doStartConnection(logger: P.Logger, attemptId: number): Promise<v
       },
 
       onHistorySync: async ({ chats, contacts, messages }) => {
-        if (contacts.length > 0) {
-          logger.info(`Storing ${contacts.length} contacts from history sync.`);
-          contacts.forEach((c) => {
-            storeContact({
-              jid: c.id,
-              name: c.name ?? null,
-              notify: c.notify ?? null,
-              phoneNumber: (c as any).phoneNumber ?? null,
+        // One transaction per batch: a crash or restart mid-sync leaves no half-written
+        // batch behind, and thousands of rows commit once instead of once each.
+        const storedCount = runInTransaction(() => {
+          if (contacts.length > 0) {
+            logger.info(`Storing ${contacts.length} contacts from history sync.`);
+            contacts.forEach((c) => {
+              storeContact({
+                jid: c.id,
+                name: c.name ?? null,
+                notify: c.notify ?? null,
+                phoneNumber: (c as any).phoneNumber ?? null,
+              });
+            });
+          }
+
+          logger.info(`Storing ${chats.length} chats from history sync.`);
+          chats.forEach((chat) => {
+            if (!chat.id) return;
+            storeChat({
+              jid: chat.id,
+              name: chat.name,
+              last_message_time: chat.conversationTimestamp
+                ? new Date(Number(chat.conversationTimestamp) * 1000)
+                : undefined,
             });
           });
-        }
 
-        logger.info(`Storing ${chats.length} chats from history sync.`);
-        chats.forEach((chat) => {
-          if (!chat.id) return;
-          storeChat({
-            jid: chat.id,
-            name: chat.name,
-            last_message_time: chat.conversationTimestamp
-              ? new Date(Number(chat.conversationTimestamp) * 1000)
-              : undefined,
+          let stored = 0;
+          messages.forEach((msg) => {
+            const parsed = parseMessage(msg);
+            if (parsed) {
+              reconcileMessageJids(parsed);
+              storeMessage(parsed);
+              stored++;
+            }
           });
-        });
-
-        let storedCount = 0;
-        messages.forEach((msg) => {
-          const parsed = parseMessage(msg);
-          if (parsed) {
-            reconcileMessageJids(parsed);
-            storeMessage(parsed);
-            storedCount++;
-          }
+          return stored;
         });
         logger.info(`Stored ${storedCount} messages from history sync.`);
       },
