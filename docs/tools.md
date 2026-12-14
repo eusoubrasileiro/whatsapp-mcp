@@ -97,6 +97,8 @@ Captura de um cardápio com 12 sabores de pizza, preços R$ 35–58, promoção 
 </image_description>
 ```
 
+A transcription gives up after 120 s and a description after 60 s, with an error naming the provider.
+
 Required env var: `OPENROUTER_API_KEY` — one key serves both transcription and image description. Optional `AUDIO_PROVIDER` / `WHISPER_MODEL` / `VISION_MODEL` overrides. `ffmpeg` must be present on the host (already installed in the runtime image).
 
 Long-audio note: a 24 MB FLAC ceiling guards the request (OpenRouter's multipart cap is 25 MB); typical WhatsApp voice notes up to ~25 min fit comfortably after preprocessing. Anything past that fails with a clear error (no chunking).
