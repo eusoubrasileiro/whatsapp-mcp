@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { getMessagesAround, getMessagesWithDateFilter, searchMessages } from "../../database.ts";
 import { formatDbMessageForJson } from "../../formatters.ts";
+import { MAX_CONTEXT, MAX_LIMIT } from "./limits.ts";
 import type { ToolDeps, ToolRegistrar } from "./types.ts";
 
 export function registerMessagesTools(server: ToolRegistrar, deps: ToolDeps): void {
@@ -19,9 +20,10 @@ export function registerMessagesTools(server: ToolRegistrar, deps: ToolDeps): vo
         .number()
         .int()
         .positive()
+        .max(MAX_LIMIT)
         .optional()
         .default(20)
-        .describe("Max messages per page (default 20)"),
+        .describe("Max messages per page (default 20, at most 200)"),
       page: z
         .number()
         .int()
@@ -63,9 +65,10 @@ export function registerMessagesTools(server: ToolRegistrar, deps: ToolDeps): vo
         .number()
         .int()
         .positive()
+        .max(MAX_LIMIT)
         .optional()
         .default(50)
-        .describe("Max messages (default 50)"),
+        .describe("Max messages (default 50, at most 200)"),
     }),
     execute: async ({ chat_jid, limit }) => {
       mcpLogger.info(`[MCP Tool] Executing get_messages_today, chat=${chat_jid}`);
@@ -96,9 +99,10 @@ export function registerMessagesTools(server: ToolRegistrar, deps: ToolDeps): vo
         .number()
         .int()
         .positive()
+        .max(MAX_LIMIT)
         .optional()
         .default(10)
-        .describe("Max results (default 10)"),
+        .describe("Max results (default 10, at most 200)"),
       page: z
         .number()
         .int()
@@ -134,16 +138,18 @@ export function registerMessagesTools(server: ToolRegistrar, deps: ToolDeps): vo
         .number()
         .int()
         .nonnegative()
+        .max(MAX_CONTEXT)
         .optional()
         .default(5)
-        .describe("Messages before (default 5)"),
+        .describe("Messages before (default 5, at most 50)"),
       after: z
         .number()
         .int()
         .nonnegative()
+        .max(MAX_CONTEXT)
         .optional()
         .default(5)
-        .describe("Messages after (default 5)"),
+        .describe("Messages after (default 5, at most 50)"),
     }),
     execute: async ({ chat_jid, message_id, before, after }) => {
       mcpLogger.info(
