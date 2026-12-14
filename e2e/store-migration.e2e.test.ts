@@ -36,7 +36,7 @@ import {
  * throwaway stand-ins for /storage/whatsapp-mcp and /storage/whatsapp-mcp-empresa; no step
  * touches the dev store.
  *
- * Needs Docker with the images `traefik:v3.6.6` and `rustfs/rustfs:latest` (nothing is pulled);
+ * Needs Docker with the images `traefik:v3.6.6` and `rustfs/rustfs:1.0.7` (nothing is pulled);
  * it fails, never skips, without them.
  */
 
