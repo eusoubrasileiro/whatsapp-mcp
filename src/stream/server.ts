@@ -10,6 +10,10 @@
  * background monitor) and is verified at the HTTP `upgrade` — a bad/expired
  * token is rejected before the socket is established. Tokens are log-redacted.
  *
+ * Liveness: the server pings every socket on a fixed beat and drops one that did not answer
+ * the previous ping, so a peer that vanished (laptop asleep, network gone) does not keep its
+ * inbound subscription and its DB reads forever.
+ *
  * Fan-out reuses the same DB-delta + inbound-bus model as `wait_for_messages`
  * via {@link StreamConnection}: the bus wakes the socket, the DB delta is the
  * source of truth, and `?since=` gap-fills on reconnect.
@@ -41,9 +45,12 @@ export interface StreamServerDeps {
   subscribe?: (listener: () => void) => () => void;
   /** Voice-note transcription, injected from main (bound to the WA logger). */
   transcribe?: (msg: Message) => Promise<string | null>;
+  /** Ping interval in ms; a socket that missed the previous ping is dropped (default 30 s). */
+  heartbeatMs?: number;
 }
 
 const DEFAULT_PATH = "/stream";
+const DEFAULT_HEARTBEAT_MS = 30_000;
 
 /** Sender display name, mirroring `formatDbMessageForJson` (src/formatters.ts). */
 function resolveSenderDisplay(msg: Message): string {
@@ -58,6 +65,7 @@ export function createStreamServer(deps: StreamServerDeps): Server {
   const readDelta = deps.readDelta ?? getNewMessagesCore;
   const subscribe = deps.subscribe ?? subscribeInbound;
   const transcribe = deps.transcribe ?? (async () => null);
+  const heartbeatMs = deps.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
   const { logger, tokens } = deps;
 
   const wss = new WebSocketServer({ noServer: true });
@@ -114,7 +122,25 @@ export function createStreamServer(deps: StreamServerDeps): Server {
     const unsubscribe = subscribe(() => conn.wake());
     void conn.drain();
 
-    const cleanup = (): void => unsubscribe();
+    let answered = true;
+    ws.on("pong", () => {
+      answered = true;
+    });
+    const heartbeat = setInterval(() => {
+      if (!answered) {
+        logger.info("follow_chat stream dropped: no answer to the last ping");
+        ws.terminate();
+        return;
+      }
+      answered = false;
+      ws.ping();
+    }, heartbeatMs);
+    heartbeat.unref();
+
+    const cleanup = (): void => {
+      clearInterval(heartbeat);
+      unsubscribe();
+    };
     ws.on("close", cleanup);
     ws.on("error", cleanup);
 
