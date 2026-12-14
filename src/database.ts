@@ -95,6 +95,18 @@ export function getDb() {
   return dbInstance;
 }
 
+/**
+ * Runs `fn` inside one SQLite transaction, so a batch of writes either all lands or none
+ * does, and commits once instead of once per row. Nested calls become savepoints
+ * (better-sqlite3). Without an initialized database it just runs `fn`, and the writes
+ * inside report that as they always have.
+ */
+export function runInTransaction<T>(fn: () => T): T {
+  const sqlite = sqliteInstance;
+  if (!sqlite) return fn();
+  return sqlite.transaction(fn)();
+}
+
 export function initializeDatabase(dbPath?: string): Database.Database {
   // Allow re-initialization (for tests)
   if (sqliteInstance) {

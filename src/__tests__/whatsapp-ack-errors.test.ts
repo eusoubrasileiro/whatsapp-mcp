@@ -15,6 +15,7 @@ vi.mock("@amiticia/baileys-client", async (importOriginal) => {
 vi.mock("../database.ts", () => ({
   storeMessage: vi.fn(),
   storeChat: vi.fn(),
+  runInTransaction: (fn: () => unknown) => fn(),
   storeContact: vi.fn(),
 }));
 
