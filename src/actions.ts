@@ -27,9 +27,7 @@ import { downloadMedia, socketState } from "./whatsapp.ts";
 import { renderImageDescription, renderTranscription } from "./xml.ts";
 
 export const MEDIA_INLINE_MAX_BYTES = Number(process.env.MEDIA_INLINE_MAX_BYTES ?? 5_242_880);
-const MEDIA_DOWNLOAD_MAX_BYTES = readMediaDownloadMaxBytes(
-  process.env.MEDIA_DOWNLOAD_MAX_MB,
-);
+const MEDIA_DOWNLOAD_MAX_BYTES = readMediaDownloadMaxBytes(process.env.MEDIA_DOWNLOAD_MAX_MB);
 
 /** True when the message's media is audio (regular audio or push-to-talk). */
 function isAudioMessage(message: {
