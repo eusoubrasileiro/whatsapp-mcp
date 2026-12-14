@@ -53,6 +53,52 @@ describe("database", () => {
       expect(chat!.name).toBe("Alice");
     });
 
+    it("keeps the newer last_message_time when an older one arrives", () => {
+      const jid = "123@s.whatsapp.net";
+      storeChat({ jid, last_message_time: new Date("2025-06-01T12:00:00Z") });
+      storeChat({ jid, last_message_time: new Date("2025-01-01T08:00:00Z") });
+      expect(getChat(jid, false)!.last_message_time?.toISOString()).toBe(
+        "2025-06-01T12:00:00.000Z",
+      );
+
+      storeChat({ jid, last_message_time: new Date("2025-07-01T09:30:00Z") });
+      expect(getChat(jid, false)!.last_message_time?.toISOString()).toBe(
+        "2025-07-01T09:30:00.000Z",
+      );
+    });
+
+    it("keeps last_message_time when an update carries none", () => {
+      const jid = "123@s.whatsapp.net";
+      storeChat({ jid, last_message_time: new Date("2025-06-01T12:00:00Z") });
+      storeChat({ jid, name: "Alice" });
+      expect(getChat(jid, false)!.last_message_time?.toISOString()).toBe(
+        "2025-06-01T12:00:00.000Z",
+      );
+    });
+
+    it("an older history message does not move the chat back", () => {
+      const chat_jid = "chat1@s.whatsapp.net";
+      storeMessage(
+        makeMessage({
+          id: "live",
+          chat_jid,
+          content: "a",
+          timestamp: new Date("2025-06-01T12:00:00Z"),
+        }),
+      );
+      storeMessage(
+        makeMessage({
+          id: "old",
+          chat_jid,
+          content: "b",
+          timestamp: new Date("2024-03-01T12:00:00Z"),
+        }),
+      );
+      expect(getChat(chat_jid, false)!.last_message_time?.toISOString()).toBe(
+        "2025-06-01T12:00:00.000Z",
+      );
+    });
+
     it("returns null for nonexistent chat", () => {
       const chat = getChat("nonexistent@s.whatsapp.net", false);
       expect(chat).toBeNull();
