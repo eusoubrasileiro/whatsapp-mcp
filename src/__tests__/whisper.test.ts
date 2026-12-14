@@ -177,6 +177,16 @@ describe("transcribeAudio", () => {
     await expect(transcribeAudio({ buffer: Buffer.from("x") })).rejects.toThrow(/429/);
   });
 
+  it.each([
+    "<html><body>502 Bad Gateway</body></html>",
+    '{"text": "olá, queria saber',
+    "olá mundo",
+  ])("throws on a 200 body that is not JSON (%j)", async (body) => {
+    process.env.OPENROUTER_API_KEY = "k";
+    fetchMock.mockResolvedValue({ ok: true, status: 200, text: async () => body });
+    await expect(transcribeAudio({ buffer: Buffer.from("x") })).rejects.toThrow(/not JSON/);
+  });
+
   it("throws rather than passing an unrecognised body off as speech", async () => {
     // Handing {"error":...} to an agent as the sender's words is the worst
     // available failure — it fabricates what a human said.

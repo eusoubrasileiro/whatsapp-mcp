@@ -116,8 +116,9 @@ function readTranscript(body: string): { text: string; duration_s?: number } {
   try {
     parsed = JSON.parse(body);
   } catch {
-    // A provider that ignored response_format and replied with the bare string.
-    return { text: body.trim() };
+    // Every route is asked for verbose_json. A body that is not JSON is a proxy's error page
+    // or a cut-off reply, and handing it to an agent would put words in the sender's mouth.
+    throw new TranscribeError("Transcription response was not JSON.");
   }
   if (typeof parsed === "object" && parsed !== null && "text" in parsed) {
     const { text, duration } = parsed as { text?: unknown; duration?: unknown };
