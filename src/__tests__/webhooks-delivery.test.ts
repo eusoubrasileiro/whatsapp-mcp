@@ -1,7 +1,7 @@
 import type { Logger } from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initializeDatabase, resetDatabase } from "../database.ts";
-import { type OutboundResponse, outboundRequest } from "../outbound-http.ts";
+import { OutboundError, type OutboundResponse, outboundRequest } from "../outbound-http.ts";
 import { deliverEvent, dispatchInbound, isSelfChatJid, signPayload } from "../webhooks/delivery.ts";
 import { addSubscription, loadRegistry, resetRegistry } from "../webhooks/registry.ts";
 import { markSentByUs, resetSentTracker } from "../webhooks/sent-tracker.ts";
@@ -68,7 +68,7 @@ describe("deliverEvent", () => {
   it("POSTs JSON to the target with an HMAC signature over timestamp.body", async () => {
     vi.mocked(outboundRequest).mockResolvedValue(answered(200));
 
-    await deliverEvent(makeSub(), makeMsg(), null, fakeLogger());
+    await deliverEvent(makeSub(), makeMsg(), null, fakeLogger(), []);
 
     const [url, init] = vi.mocked(outboundRequest).mock.calls[0];
     expect(url).toBe("https://hook.example/in");
@@ -100,7 +100,7 @@ describe("deliverEvent", () => {
   it("sends no auth headers when the subscription has no secret", async () => {
     vi.mocked(outboundRequest).mockResolvedValue(answered(200));
 
-    await deliverEvent(makeSub({ secret: null }), makeMsg(), null, fakeLogger());
+    await deliverEvent(makeSub({ secret: null }), makeMsg(), null, fakeLogger(), []);
 
     const init = vi.mocked(outboundRequest).mock.calls[0][1];
     const headers = new Headers(init?.headers);
@@ -125,7 +125,7 @@ describe("deliverEvent", () => {
   it("never follows a redirect, never reads the reply, and gives up after 10 s", async () => {
     vi.mocked(outboundRequest).mockResolvedValue(answered(200));
 
-    await deliverEvent(makeSub(), makeMsg(), null, fakeLogger());
+    await deliverEvent(makeSub(), makeMsg(), null, fakeLogger(), []);
 
     expect(vi.mocked(outboundRequest).mock.calls[0][1]).toMatchObject({
       maxRedirects: 0,
@@ -138,7 +138,7 @@ describe("deliverEvent", () => {
     vi.mocked(outboundRequest).mockResolvedValue(answered(200));
     vi.stubEnv("WEBHOOK_PRIVATE_HOSTS", "n8n, Hooks.Internal.");
     try {
-      await deliverEvent(makeSub(), makeMsg(), null, fakeLogger());
+      await deliverEvent(makeSub(), makeMsg(), null, fakeLogger(), []);
       await deliverEvent(
         makeSub({ targetUrl: "http://n8n:5678/w" }),
         makeMsg(),
@@ -173,26 +173,119 @@ describe("deliverEvent", () => {
     vi.mocked(outboundRequest).mockResolvedValue(answered(status));
     const logger = fakeLogger();
 
-    await deliverEvent(makeSub(), makeMsg(), null, logger);
+    await deliverEvent(makeSub(), makeMsg(), null, logger, []);
 
     expect(logger.warn).toHaveBeenCalledTimes(warns ? 1 : 0);
   });
 
   it("never throws when fetch rejects", async () => {
     vi.mocked(outboundRequest).mockRejectedValue(new Error("network down"));
-    await expect(deliverEvent(makeSub(), makeMsg(), null, fakeLogger())).resolves.toBeUndefined();
+    await expect(
+      deliverEvent(makeSub(), makeMsg(), null, fakeLogger(), []),
+    ).resolves.toBeUndefined();
   });
 
   it("never throws on a non-2xx response", async () => {
     vi.mocked(outboundRequest).mockResolvedValue(answered(503));
-    await expect(deliverEvent(makeSub(), makeMsg(), null, fakeLogger())).resolves.toBeUndefined();
+    await expect(
+      deliverEvent(makeSub(), makeMsg(), null, fakeLogger(), []),
+    ).resolves.toBeUndefined();
+  });
+
+  describe("retry", () => {
+    const quick = [0, 0];
+
+    it.each([
+      ["a 503", () => vi.mocked(outboundRequest).mockResolvedValueOnce(answered(503))],
+      ["a 429", () => vi.mocked(outboundRequest).mockResolvedValueOnce(answered(429))],
+      [
+        "a timeout",
+        () =>
+          vi
+            .mocked(outboundRequest)
+            .mockRejectedValueOnce(new OutboundError("timeout", "timed out after 10000ms")),
+      ],
+      [
+        "a dropped connection",
+        () =>
+          vi
+            .mocked(outboundRequest)
+            .mockRejectedValueOnce(new OutboundError("network", "ECONNRESET")),
+      ],
+    ])("retries after %s and stops once delivered", async (_label, failOnce) => {
+      failOnce();
+      vi.mocked(outboundRequest).mockResolvedValueOnce(answered(200));
+      const logger = fakeLogger();
+
+      await deliverEvent(makeSub(), makeMsg(), null, logger, quick);
+
+      expect(outboundRequest).toHaveBeenCalledTimes(2);
+      const attempts = vi
+        .mocked(outboundRequest)
+        .mock.calls.map(
+          ([, opts]) => (opts.headers as Record<string, string>)["X-Webhook-Attempt"],
+        );
+      expect(attempts).toEqual(["1", "2"]);
+      expect(logger.warn).toHaveBeenCalledOnce();
+    });
+
+    it("gives up after three attempts", async () => {
+      vi.mocked(outboundRequest).mockResolvedValue(answered(502));
+      const logger = fakeLogger();
+
+      await deliverEvent(makeSub(), makeMsg(), null, logger, quick);
+
+      expect(outboundRequest).toHaveBeenCalledTimes(3);
+      expect(logger.warn).toHaveBeenCalledTimes(3);
+      expect(logger.warn.mock.lastCall?.[0]).toMatchObject({ attempt: 3, willRetry: false });
+    });
+
+    it.each([400, 401, 404, 410])("does not retry HTTP %i", async (status) => {
+      vi.mocked(outboundRequest).mockResolvedValue(answered(status));
+
+      await deliverEvent(makeSub(), makeMsg(), null, fakeLogger(), quick);
+
+      expect(outboundRequest).toHaveBeenCalledOnce();
+    });
+
+    it("does not retry a target the address policy refused", async () => {
+      vi.mocked(outboundRequest).mockRejectedValue(new OutboundError("blocked", "refused"));
+
+      await deliverEvent(makeSub(), makeMsg(), null, fakeLogger(), quick);
+
+      expect(outboundRequest).toHaveBeenCalledOnce();
+    });
+
+    it("sends the same body on every attempt and signs each with a fresh timestamp", async () => {
+      vi.useFakeTimers({ now: new Date("2026-06-01T14:32:07Z"), toFake: ["Date"] });
+      try {
+        vi.mocked(outboundRequest).mockImplementationOnce(async () => {
+          vi.setSystemTime(new Date("2026-06-01T14:33:07Z"));
+          return answered(500);
+        });
+        vi.mocked(outboundRequest).mockResolvedValueOnce(answered(200));
+
+        await deliverEvent(makeSub(), makeMsg(), null, fakeLogger(), quick);
+
+        const [first, second] = vi.mocked(outboundRequest).mock.calls.map(([, opts]) => opts);
+        expect(second.body).toBe(first.body);
+        const ts = (o: typeof first) =>
+          (o.headers as Record<string, string>)["X-Webhook-Timestamp"];
+        expect(Number(ts(second)) - Number(ts(first))).toBe(60);
+        expect((second.headers as Record<string, string>)["X-Webhook-Signature"]).toBe(
+          `sha256=${signPayload(`${ts(second)}.${second.body}`, "shh-secret")}`,
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it("never leaks the secret into log output", async () => {
     vi.mocked(outboundRequest).mockRejectedValue(new Error("boom"));
     const logger = fakeLogger();
 
-    await deliverEvent(makeSub({ secret: "TOP-SECRET-XYZ" }), makeMsg(), null, logger);
+    await deliverEvent(makeSub({ secret: "TOP-SECRET-XYZ" }), makeMsg(), null, logger, []);
 
     const logged = [...logger.warn.mock.calls, ...logger.debug.mock.calls]
       .map((args) => JSON.stringify(args))
