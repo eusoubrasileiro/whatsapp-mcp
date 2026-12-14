@@ -2,6 +2,8 @@ import http, { type IncomingMessage, type Server, type ServerResponse } from "no
 import type { Logger } from "pino";
 import { createRouter, type Route } from "./http-router.ts";
 import { extFromMime, MAX_MEDIA_BYTES, sniffMimetype } from "./media-input.ts";
+import { renderUploadLinkPage } from "./upload-link-page.ts";
+import { type UploadLinkStore, uploadLinks, uploadLinkToken } from "./upload-links.ts";
 
 export interface UploadServerOptions {
   /**
@@ -23,6 +25,9 @@ export interface UploadServerOptions {
   authToken?: string;
 
   maxBytes?: number;
+
+  /** One-time upload links (`upload-links.ts`); the process-wide store unless a test injects one. */
+  links?: UploadLinkStore;
 }
 
 /**
@@ -37,6 +42,32 @@ export interface UploadServerOptions {
  */
 export function createUploadServer(logger: Logger, options: UploadServerOptions): Server {
   const maxBytes = options.maxBytes ?? MAX_MEDIA_BYTES;
+  const links = options.links ?? uploadLinks;
+
+  /** Reads, checks and stores one upload; answers the request itself when it fails. */
+  async function store(req: IncomingMessage, res: ServerResponse): Promise<StoredUpload | null> {
+    const body = await readBodyCapped(req, maxBytes);
+    if (body === "too-large") {
+      sendText(res, 413, `payload exceeds ${maxBytes} bytes`);
+      return null;
+    }
+
+    if (body.length === 0) {
+      sendText(res, 400, "empty body");
+      return null;
+    }
+
+    const mimetype = sniffMimetype(body);
+    if (!mimetype) {
+      sendText(res, 415, "unsupported media type (could not sniff MIME from bytes)");
+      return null;
+    }
+
+    const ext = extFromMime(mimetype);
+    const { key, url } = await options.putUpload({ buffer: body, mimetype, ext });
+    logger.info({ key, mimetype, size: body.length }, "upload stored");
+    return { url, key, mimetype, size: body.length };
+  }
 
   const routes: Route[] = [
     {
@@ -51,46 +82,82 @@ export function createUploadServer(logger: Logger, options: UploadServerOptions)
       path: "/upload",
       auth: "bearer",
       handler: async (req, res) => {
-        const body = await readBodyCapped(req, maxBytes);
-        if (body === "too-large") {
-          res.writeHead(413, { "content-type": "text/plain" });
-          res.end(`payload exceeds ${maxBytes} bytes`);
-          return;
-        }
-
-        if (body.length === 0) {
-          res.writeHead(400, { "content-type": "text/plain" });
-          res.end("empty body");
-          return;
-        }
-
-        const mimetype = sniffMimetype(body);
-        if (!mimetype) {
-          res.writeHead(415, { "content-type": "text/plain" });
-          res.end("unsupported media type (could not sniff MIME from bytes)");
-          return;
-        }
-
-        const ext = extFromMime(mimetype);
-        const { key, url: publicUrl } = await options.putUpload({
-          buffer: body,
-          mimetype,
-          ext,
-        });
-
-        logger.info({ key, mimetype, size: body.length }, "upload stored");
-
-        sendJson(res, 200, {
-          url: publicUrl,
-          key,
-          mimetype,
-          size: body.length,
-        });
+        const stored = await store(req, res);
+        if (stored) sendJson(res, 200, stored);
       },
     },
   ];
 
-  return http.createServer(createRouter(routes, { logger, bearerToken: options.authToken }));
+  const router = createRouter(routes, { logger, bearerToken: options.authToken });
+
+  /**
+   * `/upload?t=<token>` is a one-time link (`upload-links.ts`): it needs no bearer, because the
+   * token is the permission. Its token is never logged, so its failures are logged here and not
+   * by the router, which logs the URL.
+   */
+  async function linkUpload(req: IncomingMessage, res: ServerResponse, token: string) {
+    const method = (req.method ?? "GET").toUpperCase();
+    if (method === "GET") {
+      sendHtml(
+        res,
+        200,
+        renderUploadLinkPage(links.stateOf(token).state, req.headers["accept-language"]),
+      );
+      return;
+    }
+    if (method !== "POST") {
+      res.writeHead(405, { allow: "GET, POST", "content-type": "text/plain" });
+      res.end("method not allowed");
+      return;
+    }
+    if (!links.take(token)) {
+      req.resume();
+      sendText(res, 410, "this upload link was already used or has expired");
+      return;
+    }
+    let stored: StoredUpload | null = null;
+    try {
+      stored = await store(req, res);
+    } catch (err) {
+      logger.error({ err }, "upload through a one-time link failed");
+      if (!res.headersSent) sendText(res, 500, "internal error");
+    } finally {
+      if (stored) links.complete(token, stored);
+      else links.release(token);
+    }
+    if (stored) sendJson(res, 200, stored);
+  }
+
+  return http.createServer((req, res) => {
+    const token = uploadLinkToken(req.url ?? "/");
+    if (token) {
+      void linkUpload(req, res, token);
+      return;
+    }
+    void router(req, res);
+  });
+}
+
+interface StoredUpload {
+  url: string;
+  key: string;
+  mimetype: string;
+  size: number;
+}
+
+function sendText(res: ServerResponse, status: number, text: string): void {
+  res.writeHead(status, { "content-type": "text/plain" });
+  res.end(text);
+}
+
+function sendHtml(res: ServerResponse, status: number, html: string): void {
+  res.writeHead(status, {
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-store",
+    "referrer-policy": "no-referrer",
+    "x-content-type-options": "nosniff",
+  });
+  res.end(html);
 }
 
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {

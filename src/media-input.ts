@@ -7,6 +7,7 @@ import {
   type OutboundResponse,
   outboundRequest,
 } from "./outbound-http.ts";
+import { directDownloadUrl } from "./share-links.ts";
 import {
   extensionFor,
   mimeFromExtension,
@@ -211,10 +212,12 @@ function describeFailure(url: string, err: unknown): string {
 }
 
 async function resolveHttpUrl(url: string, network: DestinationPolicy): Promise<ResolvedMedia> {
+  // A Drive or Dropbox share link opens a viewer page; fetch the file it shares instead.
+  const source = directDownloadUrl(url);
   let res: OutboundResponse;
   try {
-    const own = isOwnStoreUrl(url);
-    res = await outboundRequest(url, {
+    const own = isOwnStoreUrl(source);
+    res = await outboundRequest(source, {
       timeoutMs: FETCH_TIMEOUT_MS,
       maxBytes: MAX_MEDIA_BYTES,
       maxRedirects: own ? 0 : MAX_REDIRECTS,
@@ -233,11 +236,40 @@ async function resolveHttpUrl(url: string, network: DestinationPolicy): Promise<
   const declaredMime = contentTypeHeader?.split(";")[0].trim() || null;
   const mimetype = sniffMimetypeImpl(res.body) ?? declaredMime ?? "application/octet-stream";
 
+  if (source !== url && mimetype === "text/html") {
+    throw new Error(
+      `send_file: ${url} answered with a web page, not the file. Share it so that anyone with the link can view it, or upload the file instead.`,
+    );
+  }
+
   return {
     buffer: res.body,
-    fileName: fileNameFromUrl(url, contentTypeHeader),
+    fileName:
+      fileNameFromDisposition(res.headers["content-disposition"]) ??
+      fileNameFromUrl(source, contentTypeHeader),
     mimetype,
   };
+}
+
+/** The file name a `Content-Disposition` header gives, if any; Drive and Dropbox name files this way. */
+export function fileNameFromDisposition(header: string | undefined): string | null {
+  if (!header) return null;
+  const encoded = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(header);
+  let name: string | null = null;
+  if (encoded) {
+    try {
+      name = decodeURIComponent(encoded[1].trim());
+    } catch {
+      name = null;
+    }
+  }
+  if (!name) {
+    const plain = /filename\s*=\s*"([^"]*)"|filename\s*=\s*([^;]+)/i.exec(header);
+    name = plain ? (plain[1] ?? plain[2]).trim() : null;
+  }
+  // Keep the last path part only, so a name never reads as a path.
+  const base = name?.split(/[\\/]/).pop()?.trim();
+  return base && base !== "." && base !== ".." ? base : null;
 }
 
 function fileNameFromUrl(url: string, contentType: string | null): string {
