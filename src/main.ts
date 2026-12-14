@@ -2,12 +2,17 @@ import { resolvePublicQrUrl } from "./connection-notifier.ts";
 import { ConnectionWatchdog, readWatchdogEnv } from "./connection-watchdog.ts";
 import { closeDatabase } from "./database.ts";
 import { createNtfy, resolveNtfyConfig } from "./ntfy.ts";
+import { createFileSendHistoryStore } from "./send-history-store.ts";
+import { useSendHistoryStore } from "./send-pacer.ts";
 import { createAppLoggers, startServers } from "./server-startup.ts";
 import { createFileWatchdogStore } from "./watchdog-store.ts";
 import { getConnectionState, startWhatsAppConnection } from "./whatsapp.ts";
 
 const dataDir = process.env.WHATSAPP_MCP_DATA_DIR || ".";
 const { waLogger, mcpLogger } = createAppLoggers(dataDir);
+
+// Before any send can happen: a restart must not reset the hourly send cap.
+useSendHistoryStore(createFileSendHistoryStore(`${dataDir}/send-history.json`, mcpLogger));
 
 /**
  * End the process for the container's restart policy. Same cleanup as
