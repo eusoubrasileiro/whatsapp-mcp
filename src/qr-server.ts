@@ -2,10 +2,10 @@ import http, { type Server } from "node:http";
 import type { ConnectionState } from "@amiticia/baileys-client";
 import type { Logger } from "pino";
 import QRCode from "qrcode";
+import { isBearerOf } from "./bearer.ts";
 import { CLOCK_RESETTING_STATUSES, LIVE_STATUSES } from "./connection-status.ts";
 import { readNonNegativeNumber } from "./env-config.ts";
 import { createRouter, type Route } from "./http-router.ts";
-import { isBearerOf } from "./hub-instance-secret.ts";
 import { type InstanceIdentity, phoneLast4 } from "./instance-identity.ts";
 
 function readGraceSeconds(): number {

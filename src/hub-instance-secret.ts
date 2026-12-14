@@ -1,4 +1,3 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import type { Logger } from "pino";
 
 /** The shortest `HUB_INSTANCE_SECRET` an instance will accept. */
@@ -22,13 +21,4 @@ export function readHubInstanceSecret(
     return null;
   }
   return secret;
-}
-
-const digest = (text: string) => createHash("sha256").update(text).digest();
-
-/** True when `authorization` is exactly `Bearer <secret>`. Compared in constant time. */
-export function isBearerOf(authorization: string | undefined, secret: string): boolean {
-  const given = authorization?.startsWith("Bearer ") ? authorization.slice("Bearer ".length) : "";
-  const match = timingSafeEqual(digest(given), digest(secret));
-  return given !== "" && match;
 }

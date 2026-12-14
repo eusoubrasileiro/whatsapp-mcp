@@ -1,5 +1,6 @@
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import type { Logger } from "pino";
+import { isBearerOf } from "./bearer.ts";
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "DELETE";
 
@@ -85,6 +86,5 @@ function pathOf(url: string): string {
 function authorizeBearer(req: IncomingMessage, token: string): boolean {
   const header = req.headers.authorization;
   const raw = Array.isArray(header) ? header[0] : header;
-  if (!raw?.startsWith("Bearer ")) return false;
-  return raw.slice(7) === token;
+  return isBearerOf(raw, token);
 }
