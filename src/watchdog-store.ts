@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import type { Logger } from "pino";
+import { writeFileAtomic } from "./atomic-write.ts";
 
 /**
  * What the watchdog must remember across the very restart it causes.
@@ -58,10 +59,9 @@ export function createFileWatchdogStore(file: string, logger: Logger): WatchdogS
     },
 
     save(state) {
-      // Write-then-rename so a crash mid-write never leaves a truncated file.
-      const tmp = `${file}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(state));
-      fs.renameSync(tmp, file);
+      // Synced, then renamed: a crash or power cut never leaves a truncated file, which
+      // would reset the restart count the ban-risk guard relies on.
+      writeFileAtomic(file, JSON.stringify(state));
     },
   };
 }
