@@ -6,6 +6,7 @@ import { summarizeFileInput } from "../../file-input-summary.ts";
 import { resolveRecipient } from "../../recipient.ts";
 import { assertSendAccepted, getSendAckWaitMs, isPresendCheckEnabled } from "../../send-guard.ts";
 import { applySendPolicy } from "../../send-policy.ts";
+import { resolveUploadLink, uploadLinks } from "../../upload-links.ts";
 import { sendWhatsAppMedia, sendWhatsAppMessage } from "../../whatsapp.ts";
 import { formatFileSent, formatMessageSent } from "./send-results.ts";
 import type { ToolDeps, ToolRegistrar } from "./types.ts";
@@ -51,6 +52,9 @@ export function registerSendingTools(server: ToolRegistrar, deps: ToolDeps): voi
   const { mcpLogger, waLogger } = deps;
   const identity = deps.identity ?? null;
   const uploadTo = uploadTarget(process.env.UPLOAD_PUBLIC_URL);
+  // A one-time link needs somewhere public to point: the store and the operator's upload address.
+  const linkBase =
+    process.env.S3_ENABLED === "true" && uploadTo !== UPLOAD_PLACEHOLDER ? uploadTo : null;
 
   /**
    * Verify the recipient exists and upgrade it to its canonical LID.
@@ -115,13 +119,13 @@ export function registerSendingTools(server: ToolRegistrar, deps: ToolDeps): voi
   server.addTool({
     name: "send_file",
     description:
-      "Send a file (image, video, document, audio) to a contact or group. file_path accepts: (a) http(s) URL, (b) base64 data: URL — context-heavy, only viable for tiny payloads, (c) absolute path of a file ON THE MCP SERVER, inside its send directory (SEND_FILE_LOCAL_DIR, default <data dir>/outbox; any other path is refused) — NOT your local disk: the server runs in a remote Docker container and cannot read host files. To send a host-disk file: POST raw bytes to `<MCP host>/upload` (Bearer auth = MCP_AUTH_TOKEN), receive `{url}`, then pass that URL here. Max 16 MB. For type=image the bytes must be JPEG or PNG (WebP screenshots are rejected — convert to PNG first).",
+      "Send a file (image, video, document, audio) to a contact or group. file_path accepts: (a) http(s) URL, (b) base64 data: URL — context-heavy, only viable for tiny payloads, (c) absolute path of a file ON THE MCP SERVER, inside its send directory (SEND_FILE_LOCAL_DIR, default <data dir>/outbox; any other path is refused) — NOT your local disk: the server runs in a remote Docker container and cannot read host files. To send a host-disk file: POST raw bytes to `<MCP host>/upload` (Bearer auth = MCP_AUTH_TOKEN), receive `{url}`, then pass that URL here. Google Drive and Dropbox share links work as they are, when the file is shared with anyone who has the link. No key to upload with? Call create_upload_link and pass that link here once a file is on it. Max 16 MB. For type=image the bytes must be JPEG or PNG (WebP screenshots are rejected — convert to PNG first).",
     parameters: z.object({
       recipient: z.string().describe("Recipient JID"),
       file_path: z
         .string()
         .describe(
-          `http(s) URL, base64 data: URL, or server-side absolute path. To send a local host file with a remote MCP, upload it to ${uploadTo} first and pass the returned URL. Max 16 MB.`,
+          `http(s) URL, base64 data: URL, or server-side absolute path. To send a local host file with a remote MCP, upload it to ${uploadTo} first and pass the returned URL${linkBase ? ", or pass a create_upload_link link once a file is on it" : ""}. Max 16 MB.`,
         ),
       caption: z.string().optional().describe("Optional caption for images/videos/documents"),
       type: z
@@ -153,7 +157,13 @@ export function registerSendingTools(server: ToolRegistrar, deps: ToolDeps): voi
 
       let result: Awaited<ReturnType<typeof sendWhatsAppMedia>>;
       try {
-        result = await sendWhatsAppMedia(waLogger, target, file_path, caption, type);
+        result = await sendWhatsAppMedia(
+          waLogger,
+          target,
+          resolveUploadLink(file_path, linkBase),
+          caption,
+          type,
+        );
       } catch (err) {
         const reason = err instanceof Error ? err.message : String(err);
         throw new Error(`Failed to send ${type} to ${target}: ${reason}`);
@@ -167,6 +177,31 @@ export function registerSendingTools(server: ToolRegistrar, deps: ToolDeps): voi
           `Failed to send ${type} to ${target} (no message ID returned — socket may be disconnected)`,
         );
       }
+    },
+  });
+
+  if (!linkBase) return;
+  const base = linkBase;
+
+  server.addTool({
+    name: "create_upload_link",
+    description:
+      "Get a one-time link for putting ONE file on this server, without its key. Either give the link to the person: it opens a page where they pick the file (handy from a phone), or POST the raw bytes to it yourself, with no Authorization header. Then pass the SAME link to send_file as file_path, once the file is on it. The link takes an upload for 30 minutes, then stands for that file for 24 hours. Treat it like a password: anyone holding it can upload one file.",
+    parameters: z.object({}),
+    execute: async () => {
+      mcpLogger.info("[MCP Tool] Executing create_upload_link");
+      const link = uploadLinks.issue();
+      const url = new URL(base);
+      url.searchParams.set("t", link.token);
+      return JSON.stringify(
+        {
+          upload_link: url.href,
+          upload_until: new Date(link.expiresAt).toISOString(),
+          next: "Share the link, or POST the file's bytes to it. Once uploaded, call send_file with file_path set to this same link.",
+        },
+        null,
+        2,
+      );
     },
   });
 }
