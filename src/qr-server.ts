@@ -2,11 +2,13 @@ import http, { type Server } from "node:http";
 import type { ConnectionState } from "@amiticia/baileys-client";
 import type { Logger } from "pino";
 import QRCode from "qrcode";
+import type { AppKeys } from "./app-keys.ts";
 import { CLOCK_RESETTING_STATUSES, LIVE_STATUSES } from "./connection-status.ts";
 import { readNonNegativeNumber } from "./env-config.ts";
 import { createRouter, type Route } from "./http-router.ts";
 import { isBearerOf } from "./hub-instance-secret.ts";
 import { type InstanceIdentity, phoneLast4 } from "./instance-identity.ts";
+import type { OAuthRequests } from "./oauth.ts";
 
 function readGraceSeconds(): number {
   return readNonNegativeNumber(process.env.HEALTH_DISCONNECTED_GRACE_S, 300);
@@ -39,7 +41,129 @@ export type QrServerOptions = {
    * when there was nothing to log out. Unset or `null`: the route does not exist.
    */
   unlink?: { secret: string; run: () => Promise<boolean> } | null;
+  /**
+   * Lets the hub manage the apps connected to this line, behind the same
+   * `Authorization: Bearer <secret>`: list, make and revoke app keys, and answer the OAuth
+   * sign-ins waiting on the hub page (`requests`, `null` when sign-ins are not sent there).
+   * Unset or `null`: none of the routes exist.
+   */
+  apps?: { secret: string; keys: AppKeys; requests: OAuthRequests | null } | null;
 };
+
+const MAX_INTERNAL_BODY_BYTES = 2048;
+
+/** A small JSON object posted by the hub, or `null` when it is too long or not an object. */
+async function readJson(req: http.IncomingMessage): Promise<Record<string, unknown> | null> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > MAX_INTERNAL_BODY_BYTES) return null;
+    chunks.push(chunk as Buffer);
+  }
+  try {
+    const value: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function json(res: http.ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+  });
+  res.end(JSON.stringify(body));
+}
+
+/**
+ * The hub's routes for connected apps. Every one answers an empty 401 to anything but the
+ * hub's secret, compared in constant time, before it reads the body.
+ */
+function appRoutes(
+  apps: { secret: string; keys: AppKeys; requests: OAuthRequests | null },
+  logger: Logger,
+): Route[] {
+  const guarded =
+    (handler: (req: http.IncomingMessage, res: http.ServerResponse) => Promise<void>) =>
+    async (req: http.IncomingMessage, res: http.ServerResponse) => {
+      if (!isBearerOf(req.headers.authorization, apps.secret)) {
+        res.writeHead(401);
+        res.end();
+        return;
+      }
+      await handler(req, res);
+    };
+  const idOf = (body: Record<string, unknown> | null) =>
+    typeof body?.id === "string" ? body.id : "";
+  const { keys, requests } = apps;
+
+  const routes: Route[] = [
+    {
+      method: "GET",
+      path: "/internal/app-keys",
+      handler: guarded(async (_req, res) => json(res, 200, { keys: keys.list() })),
+    },
+    {
+      method: "POST",
+      path: "/internal/app-keys",
+      handler: guarded(async (req, res) => {
+        const body = await readJson(req);
+        const name = typeof body?.name === "string" ? body.name : "";
+        if (name.trim() === "") return json(res, 400, { error: "name" });
+        const made = keys.create(name);
+        if (!made) return json(res, 409, { error: "full" });
+        logger.info({ id: made.info.id, name: made.info.name }, "the hub made an app key");
+        json(res, 201, { ...made.info, key: made.key });
+      }),
+    },
+    {
+      method: "POST",
+      path: "/internal/app-keys/revoke",
+      handler: guarded(async (req, res) => {
+        const id = idOf(await readJson(req));
+        const revoked = keys.revoke(id);
+        if (revoked) logger.info({ id }, "the hub revoked an app key");
+        json(res, revoked ? 200 : 404, { revoked });
+      }),
+    },
+  ];
+  if (!requests) return routes;
+
+  return [
+    ...routes,
+    {
+      method: "GET",
+      path: "/internal/oauth-request",
+      handler: guarded(async (req, res) => {
+        const id = new URL(req.url ?? "/", "http://status").searchParams.get("id") ?? "";
+        const request = requests.describe(id);
+        json(res, request ? 200 : 404, request ?? { error: "unknown" });
+      }),
+    },
+    {
+      method: "POST",
+      path: "/internal/oauth-request/approve",
+      handler: guarded(async (req, res) => {
+        const answer = requests.approve(idOf(await readJson(req)));
+        if ("error" in answer) return json(res, answer.error === "full" ? 409 : 404, answer);
+        logger.info("the hub approved an app's sign-in");
+        json(res, 200, answer);
+      }),
+    },
+    {
+      method: "POST",
+      path: "/internal/oauth-request/deny",
+      handler: guarded(async (req, res) => {
+        const answer = requests.deny(idOf(await readJson(req)));
+        json(res, answer ? 200 : 404, answer ?? { error: "unknown" });
+      }),
+    },
+  ];
+}
 
 /**
  * The `/health` keys that name the line. `phone_last4` is `undefined` when no number is known,
@@ -122,6 +246,7 @@ export function createQrServer(
           syncProgress: state.syncProgress,
           disconnected_for_s: disconnectedForS,
           grace_s: graceS,
+          ...(options.apps ? { apps_available: true } : {}),
           // Public endpoint: the line's name, and the LAST FOUR digits of its number, never more.
           ...(identity ? lineFields(identity, options.pairedUserId?.()) : {}),
         });
@@ -173,6 +298,7 @@ export function createQrServer(
       },
     },
     ...(options.unlink ? [unlinkRoute(options.unlink, logger)] : []),
+    ...(options.apps ? appRoutes(options.apps, logger) : []),
   ];
 
   return http.createServer(createRouter(routes, { logger }));

@@ -32,6 +32,7 @@ describe("upload server, one-time links", () => {
     server = createUploadServer(logger, {
       putUpload,
       authToken: "line-key",
+      acceptsAppKey: (given) => given === "app-key",
       links,
       maxBytes: 1024,
     });
@@ -128,6 +129,16 @@ describe("upload server, one-time links", () => {
     expect(res.status).toBe(405);
     expect(res.headers.get("allow")).toBe("GET, POST");
     expect(links.stateOf(token)).toEqual({ state: "open" });
+  });
+
+  it("accepts a connected app's bearer key without a one-time link", async () => {
+    const res = await fetch(`${base}/upload`, {
+      method: "POST",
+      body: PNG,
+      headers: { authorization: "Bearer app-key" },
+    });
+    expect(res.status).toBe(200);
+    expect(putUpload).toHaveBeenCalledTimes(1);
   });
 
   it("still asks for the key on /upload without a link", async () => {

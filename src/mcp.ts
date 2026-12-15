@@ -1,6 +1,6 @@
 import { FastMCP } from "fastmcp";
 import type { Logger } from "pino";
-
+import type { AppKeys } from "./app-keys.ts";
 import { type InstanceIdentity, identityParagraph } from "./instance-identity.ts";
 import {
   allowsNoAuth,
@@ -19,7 +19,7 @@ import { registerMonitoringTools } from "./mcp/tools/monitoring.ts";
 import { registerSendingTools } from "./mcp/tools/sending.ts";
 import type { ToolDeps } from "./mcp/tools/types.ts";
 import { registerWebhooksTools } from "./mcp/tools/webhooks.ts";
-import { createOAuthConnector } from "./oauth.ts";
+import { createOAuthConnector, type OAuthRequests } from "./oauth.ts";
 
 /**
  * Server-level routing hint surfaced to clients under "MCP Server Instructions".
@@ -53,11 +53,19 @@ export function buildServerInstructions(identity: InstanceIdentity | null): stri
     : SERVER_INSTRUCTIONS;
 }
 
+export interface McpAppAccess {
+  /** Keys of connected apps, accepted besides the line's own token. */
+  appKeys?: AppKeys;
+  /** Send OAuth sign-ins to the hub page for approval (needs `appKeys`). */
+  hubApproval?: boolean;
+}
+
 export async function startMcpServer(
   mcpLogger: Logger,
   waLogger: Logger,
   identity: InstanceIdentity | null = null,
-): Promise<void> {
+  access: McpAppAccess = {},
+): Promise<{ oauthRequests: OAuthRequests | null }> {
   mcpLogger.info("Initializing FastMCP server...");
 
   // Startup already refused HTTP without a token unless MCP_ALLOW_NO_AUTH=true; the request
@@ -65,7 +73,15 @@ export async function startMcpServer(
   const authToken = readAuthToken();
   const allowNoAuth = allowsNoAuth();
   const transport = (process.env.MCP_TRANSPORT ?? "stdio").toLowerCase();
-  const oauth = transport === "stdio" ? undefined : createOAuthConnector(authToken);
+  const { appKeys } = access;
+  const oauth =
+    transport === "stdio"
+      ? undefined
+      : createOAuthConnector(authToken, process.env, {
+          appKeys,
+          hubApproval: access.hubApproval,
+        });
+  const isAppKey = appKeys ? (key: string) => appKeys.verify(key) : undefined;
   const warning = openEndpointWarning(authToken, allowNoAuth);
   if (warning) mcpLogger.warn(warning);
 
@@ -74,7 +90,7 @@ export async function startMcpServer(
     version: "0.3.0",
     instructions: buildServerInstructions(identity),
     authenticate: async (request) =>
-      authenticateMcpRequest(request, authToken, allowNoAuth, oauth?.resourceMetadata),
+      authenticateMcpRequest(request, authToken, allowNoAuth, oauth?.resourceMetadata, isAppKey),
   });
 
   if (oauth) oauth.mount(server.getApp());
@@ -124,7 +140,7 @@ TABLE webhook_subscriptions (
   if (transport === "stdio") {
     mcpLogger.info("FastMCP server configured. Starting (stdio)...");
     await server.start();
-    return;
+    return { oauthRequests: oauth?.requests ?? null };
   }
   if (transport === "httpstream" || transport === "http" || transport === "sse") {
     const port = Number(process.env.MCP_PORT ?? 3001);
@@ -135,7 +151,7 @@ TABLE webhook_subscriptions (
       transportType: "httpStream",
       httpStream: { port, host, endpoint },
     });
-    return;
+    return { oauthRequests: oauth?.requests ?? null };
   }
   throw new Error(`Invalid MCP_TRANSPORT: "${transport}". Expected "stdio" or "httpStream".`);
 }

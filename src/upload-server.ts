@@ -24,6 +24,9 @@ export interface UploadServerOptions {
    */
   authToken?: string;
 
+  /** A connected app's key, accepted besides `authToken` (`app-keys.ts`). */
+  acceptsAppKey?: (key: string) => boolean;
+
   maxBytes?: number;
 
   /** One-time upload links (`upload-links.ts`); the process-wide store unless a test injects one. */
@@ -88,7 +91,11 @@ export function createUploadServer(logger: Logger, options: UploadServerOptions)
     },
   ];
 
-  const router = createRouter(routes, { logger, bearerToken: options.authToken });
+  const router = createRouter(routes, {
+    logger,
+    bearerToken: options.authToken,
+    acceptsBearer: options.acceptsAppKey,
+  });
 
   /**
    * `/upload?t=<token>` is a one-time link (`upload-links.ts`): it needs no bearer, because the

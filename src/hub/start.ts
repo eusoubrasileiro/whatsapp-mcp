@@ -1,6 +1,7 @@
 import http, { type Server } from "node:http";
 import pino, { type Logger } from "pino";
 import { createNtfy } from "../ntfy.ts";
+import { createAppsClient } from "./apps.ts";
 import { createPinGate } from "./auth.ts";
 import { HubConfigError, loadHubConfig } from "./config.ts";
 import { createPoller } from "./poller.ts";
@@ -35,12 +36,13 @@ export async function startHub(
     options.logger ??
     pino({ level: env.LOG_LEVEL || "info", timestamp: pino.stdTimeFunctions.isoTime });
 
+  const sendNtfy = createNtfy(logger, config.ntfy);
   const gate = createPinGate({
     pin: config.pin,
     cookieKey: config.cookieKey,
     stateDir: config.stateDir,
     now: options.now,
-    sendNtfy: createNtfy(logger, config.ntfy),
+    sendNtfy,
   });
   const poller = createPoller({ instances: config.instances, now: options.now });
   const server = http.createServer(
@@ -52,6 +54,10 @@ export async function startHub(
       unlink: config.instanceSecret
         ? createUnlinker({ secret: config.instanceSecret, instances: config.instances })
         : null,
+      apps: config.instanceSecret
+        ? createAppsClient({ secret: config.instanceSecret, instances: config.instances })
+        : null,
+      sendNtfy,
       t: stringsFor(config.lang),
     }),
   );

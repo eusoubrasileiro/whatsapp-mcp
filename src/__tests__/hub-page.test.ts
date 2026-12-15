@@ -391,12 +391,10 @@ describe("connect a client", () => {
     );
   });
 
-  it("says where the token is, and never carries anything but the placeholder after Bearer", () => {
+  it("says how an app connects, and never carries anything but the placeholder after Bearer", () => {
     const page = html();
 
-    expect(page).toContain(
-      "The token is in this number&#39;s env file on the server. It is never shown here.",
-    );
+    expect(page).toContain("Easiest: paste the MCP address into the app and sign in.");
     const tokens = [...page.matchAll(/Bearer (&lt;token&gt;|\S+)/g)].map((m) => m[1]);
     expect(tokens).toHaveLength(4); // the entry and the command, on two cards
     expect(new Set(tokens)).toEqual(new Set(["&lt;token&gt;"]));

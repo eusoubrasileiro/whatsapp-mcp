@@ -109,7 +109,7 @@ describe("startMcpServer", () => {
     vi.stubEnv("OAUTH_ISSUER_URL", "invalid-http-issuer");
     try {
       const { mcpLogger, waLogger } = deps();
-      await expect(startMcpServer(mcpLogger, waLogger)).resolves.toBeUndefined();
+      await expect(startMcpServer(mcpLogger, waLogger)).resolves.toEqual({ oauthRequests: null });
       expect(start).toHaveBeenCalledExactlyOnceWith();
     } finally {
       start.mockRestore();

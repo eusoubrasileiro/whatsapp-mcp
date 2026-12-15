@@ -15,6 +15,7 @@ export interface InstanceView {
   state: HubState;
   down_for_s: number | null;
   qr_rev: string | null;
+  apps_available?: true;
 }
 
 export interface Poller {
@@ -42,6 +43,7 @@ interface Reading {
   description: string | null;
   last4: string | null;
   qr: Buffer | null;
+  appsAvailable?: true;
 }
 
 interface Entry {
@@ -51,6 +53,7 @@ interface Entry {
   last4: string | null;
   qr: { png: Buffer; rev: string } | null;
   answered: boolean;
+  appsAvailable?: true;
   downSince: number | null;
 }
 
@@ -111,13 +114,14 @@ async function readInstance(instance: HubInstance, timeoutMs: number): Promise<R
 
   const description = asString(identity.description);
   const last4 = asLast4(health.phone_last4);
+  const appsAvailable = health.apps_available === true ? true : undefined;
   if (health.status === "qr_pending") {
     const qr = await readQr(instance.baseUrl, timeoutMs);
-    return { state: qr ? "waiting_qr" : "starting", description, last4, qr };
+    return { state: qr ? "waiting_qr" : "starting", description, last4, qr, appsAvailable };
   }
   // A Map answers `undefined` for a key that is not in it, whatever the key's type.
   const state = STATUS_STATES.get(health.status as string);
-  return state ? { state, description, last4, qr: null } : null;
+  return state ? { state, description, last4, qr: null, appsAvailable } : null;
 }
 
 export function createPoller(options: PollerOptions): Poller {
@@ -150,6 +154,7 @@ export function createPoller(options: PollerOptions): Poller {
     entry.state = reading.state;
     entry.description = reading.description;
     entry.last4 = reading.last4;
+    entry.appsAvailable = reading.appsAvailable;
     entry.qr = reading.qr
       ? { png: reading.qr, rev: createHash("sha256").update(reading.qr).digest("hex").slice(0, 12) }
       : null;
@@ -189,6 +194,7 @@ export function createPoller(options: PollerOptions): Poller {
         state: entry.state,
         down_for_s: entry.downSince === null ? null : Math.floor((now() - entry.downSince) / 1000),
         qr_rev: entry.qr?.rev ?? null,
+        ...(entry.appsAvailable ? { apps_available: true as const } : {}),
       }));
     },
     qrPng(label) {
