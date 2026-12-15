@@ -246,6 +246,7 @@ export function createQrServer(
           syncProgress: state.syncProgress,
           disconnected_for_s: disconnectedForS,
           grace_s: graceS,
+          ...(options.apps ? { apps_available: true } : {}),
           // Public endpoint: the line's name, and the LAST FOUR digits of its number, never more.
           ...(identity ? lineFields(identity, options.pairedUserId?.()) : {}),
         });

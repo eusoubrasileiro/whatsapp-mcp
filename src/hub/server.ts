@@ -224,7 +224,9 @@ export function createHubListener(options: HubListenerOptions): RequestListener 
     const appsTarget = APPS_PATH.exec(path);
     if (appsTarget) {
       const label = appsTarget[1];
-      if (!apps || !poller.views().some((view) => view.label === label)) return notFound(res);
+      if (!apps || !poller.views().some((view) => view.label === label && view.apps_available)) {
+        return notFound(res);
+      }
       return apps.apps(req, res, nonce, label);
     }
     if (method !== "GET") return notFound(res);

@@ -103,14 +103,14 @@ function load(file: string, onUnreadable: (reason: string) => void): StoredKey[]
 export function createAppKeys(options: AppKeysOptions): AppKeys {
   const { file } = options;
   const now = options.now ?? (() => Date.now());
-  const keys = load(file, options.onUnreadable ?? (() => {}));
+  let keys = load(file, options.onUnreadable ?? (() => {}));
   /** Epoch ms of the last write of each key's last use. */
   const lastWritten = new Map<string, number>();
 
-  function persist(): void {
+  function persist(nextKeys: StoredKey[]): void {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const temp = `${file}.tmp`;
-    fs.writeFileSync(temp, JSON.stringify(keys), { mode: 0o600 });
+    fs.writeFileSync(temp, JSON.stringify(nextKeys), { mode: 0o600 });
     fs.renameSync(temp, file);
   }
 
@@ -132,8 +132,9 @@ export function createAppKeys(options: AppKeysOptions): AppKeys {
         created_at: new Date(now()).toISOString(),
         last_used_at: null,
       };
-      keys.push(stored);
-      persist();
+      const next = [...keys, stored];
+      persist(next);
+      keys = next;
       return { info: info(stored), key };
     },
 
@@ -144,9 +145,10 @@ export function createAppKeys(options: AppKeysOptions): AppKeys {
     revoke(id) {
       const at = keys.findIndex((key) => key.id === id);
       if (at === -1) return false;
-      keys.splice(at, 1);
+      const next = keys.filter((_, index) => index !== at);
+      persist(next);
+      keys = next;
       lastWritten.delete(id);
-      persist();
       return true;
     },
 
@@ -160,7 +162,7 @@ export function createAppKeys(options: AppKeysOptions): AppKeys {
       if (at - (lastWritten.get(found.id) ?? 0) >= LAST_USED_WRITE_INTERVAL_MS) {
         lastWritten.set(found.id, at);
         try {
-          persist();
+          persist(keys);
         } catch {
           // Last use is a courtesy: a full disk must not refuse a valid key.
         }

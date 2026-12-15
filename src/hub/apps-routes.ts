@@ -124,10 +124,9 @@ export function createAppsRoutes(options: AppsRoutesOptions): AppsRoutes {
       }
       if (action === "revoke") {
         const id = form.get("id") ?? "";
-        if (KEY_ID.test(id)) {
-          const revoked = await client.revoke(label, id);
-          logger.info({ label, revoked }, "hub revoked an app key");
-        }
+        if (!KEY_ID.test(id)) return notFound(res);
+        if (!(await client.revoke(label, id))) return sendAppsFailed(res, nonce, label);
+        logger.info({ label }, "hub revoked an app key");
         send(res, 303, { location: `/_hub/apps/${label}` }, "");
         return;
       }

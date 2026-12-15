@@ -65,6 +65,28 @@ describe("app keys", () => {
     expect(createAppKeys({ file }).verify(a?.key ?? "")).toBe(false);
   });
 
+  it("keeps the previous keys in memory and on disk when saving a change fails", () => {
+    const keys = createAppKeys({ file });
+    const original = keys.create("original");
+    if (!original) throw new Error("failed to create test key");
+
+    const blockedTempFile = `${file}.tmp`;
+    fs.mkdirSync(blockedTempFile);
+    expect(() => keys.create("uncommitted")).toThrow();
+    expect(() => keys.revoke(original.info.id)).toThrow();
+    expect(keys.list().map(({ name }) => name)).toEqual(["original"]);
+    expect(keys.verify(original.key)).toBe(true);
+    expect(
+      createAppKeys({ file })
+        .list()
+        .map(({ name }) => name),
+    ).toEqual(["original"]);
+
+    fs.rmdirSync(blockedTempFile);
+    expect(keys.revoke(original.info.id)).toBe(true);
+    expect(createAppKeys({ file }).verify(original.key)).toBe(false);
+  });
+
   it(`holds at most ${MAX_APP_KEYS} keys`, () => {
     const keys = createAppKeys({ file });
     for (let i = 0; i < MAX_APP_KEYS; i++) expect(keys.create(`app ${i}`)).not.toBeNull();

@@ -66,6 +66,7 @@ beforeEach(async () => {
     status: "connected",
     instance: { label: "personal", description: "Personal line" },
     phone_last4: "5678",
+    apps_available: true,
   });
   apps = fakeApps();
 });
@@ -116,6 +117,27 @@ async function postApps(h: HubHarness, fields: Record<string, string>) {
 }
 
 describe("the consent page an app's sign-in lands on", () => {
+  it("shows an Apps link only for instances with app management", async () => {
+    const legacy = await startFakeInstance({ status: "connected", instance: { label: "legacy" } });
+    try {
+      hub = await startHubHarness({
+        instances: [
+          { label: "personal", baseUrl: personal.url },
+          { label: "legacy", baseUrl: legacy.url },
+        ],
+        apps: apps.client,
+      });
+      await hub.poller.pollOnce();
+      const cookie = await hub.login();
+      const page = await request(hub.url, "/", { cookie });
+      expect(page.body).toContain('href="/_hub/apps/personal"');
+      expect(page.body).not.toContain('href="/_hub/apps/legacy"');
+      expect((await request(hub.url, "/_hub/apps/legacy", { cookie })).status).toBe(404);
+    } finally {
+      await legacy.close();
+    }
+  });
+
   it("needs no session, names the app and the number, and asks for the PIN", async () => {
     const h = await startHub();
     const res = await request(h.url, `/_hub/connect/personal?request=${REQUEST}`);
@@ -214,6 +236,14 @@ describe("the connected-apps page", () => {
     expect(res.body).toContain(`Bearer ${KEY}`);
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(apps.calls).toContain("create personal Codex on my laptop");
+  });
+
+  it("shows an error when a key could not be revoked", async () => {
+    apps.client.revoke = async () => false;
+    const h = await startHub();
+    const res = await postApps(h, { do: "revoke", id: "0123456789ab" });
+    expect(res.status).toBe(502);
+    expect(res.headers.get("location")).toBeNull();
   });
 
   it("revokes a key and goes back to the list", async () => {
