@@ -23,6 +23,8 @@ export interface Route {
 export interface RouterOptions {
   logger: Logger;
   bearerToken?: string;
+  /** Another bearer a `"bearer"` route accepts besides `bearerToken`: a connected app's key. */
+  acceptsBearer?: (given: string) => boolean;
 }
 
 /**
@@ -32,7 +34,7 @@ export interface RouterOptions {
  * error` for handler exceptions (preserving partially-sent responses).
  */
 export function createRouter(routes: Route[], opts: RouterOptions): RequestListener {
-  const { logger, bearerToken } = opts;
+  const { logger, bearerToken, acceptsBearer } = opts;
 
   return async function routerListener(req, res) {
     const url = req.url ?? "/";
@@ -57,7 +59,7 @@ export function createRouter(routes: Route[], opts: RouterOptions): RequestListe
       }
 
       if (route.auth === "bearer" && bearerToken !== undefined) {
-        if (!authorizeBearer(req, bearerToken)) {
+        if (!authorizeBearer(req, bearerToken, acceptsBearer)) {
           res.writeHead(401, { "content-type": "text/plain" });
           res.end("unauthorized");
           return;
@@ -82,9 +84,14 @@ function pathOf(url: string): string {
   return queryIdx === -1 ? url : url.slice(0, queryIdx);
 }
 
-function authorizeBearer(req: IncomingMessage, token: string): boolean {
+function authorizeBearer(
+  req: IncomingMessage,
+  token: string,
+  acceptsBearer: ((given: string) => boolean) | undefined,
+): boolean {
   const header = req.headers.authorization;
   const raw = Array.isArray(header) ? header[0] : header;
   if (!raw?.startsWith("Bearer ")) return false;
-  return raw.slice(7) === token;
+  const given = raw.slice(7);
+  return given === token || acceptsBearer?.(given) === true;
 }

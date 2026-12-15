@@ -31,14 +31,29 @@ export interface PinGate {
   /** Whether a `Cookie` request header carries a genuine, unexpired session. */
   hasSession(cookieHeader: string | undefined): boolean;
   /**
-   * The anti-forgery token of the unlink form for number `label`, bound to this session: an
-   * HMAC of the session's random id, the label and the word unlink. `null` without a genuine
-   * session.
+   * The anti-forgery token of a form for number `label`, bound to this session: an HMAC of the
+   * session's random id, the label and the form's action (`unlink` unless named). `null`
+   * without a genuine session.
    */
-  csrfToken(cookieHeader: string | undefined, label: string): string | null;
+  csrfToken(cookieHeader: string | undefined, label: string, action?: FormAction): string | null;
   /** Whether `submitted` is exactly that token, compared in constant time. */
-  csrfMatches(cookieHeader: string | undefined, label: string, submitted: string): boolean;
+  csrfMatches(
+    cookieHeader: string | undefined,
+    label: string,
+    submitted: string,
+    action?: FormAction,
+  ): boolean;
+  /**
+   * The anti-forgery token of a form that needs no session because it asks for the PIN itself:
+   * an HMAC of `purpose` under the cookie key. Nobody without that key can make one.
+   */
+  formToken(purpose: string): string;
+  /** Whether `submitted` is exactly `formToken(purpose)`, compared in constant time. */
+  formTokenMatches(purpose: string, submitted: string): boolean;
 }
+
+/** The forms bound to a session and a number. */
+type FormAction = "unlink" | "apps";
 
 export interface PinGateOptions {
   pin: string;
@@ -163,10 +178,16 @@ export function createPinGate(options: PinGateOptions): PinGate {
     return genuine && Number(expires) > Math.floor(now() / 1000) ? id : null;
   }
 
-  function csrfToken(cookieHeader: string | undefined, label: string): string | null {
+  function csrfToken(
+    cookieHeader: string | undefined,
+    label: string,
+    action: FormAction = "unlink",
+  ): string | null {
     const id = sessionId(cookieHeader);
-    return id === null ? null : hmac(`csrf:${id}:${label}:unlink`).digest("hex");
+    return id === null ? null : hmac(`csrf:${id}:${label}:${action}`).digest("hex");
   }
+
+  const formToken = (purpose: string) => hmac(`form:${purpose}`).digest("hex");
 
   /** Drops what no longer matters, then writes the file whole (temp file, then rename). */
   function persist(at: number): void {
@@ -221,9 +242,15 @@ export function createPinGate(options: PinGateOptions): PinGate {
 
     csrfToken,
 
-    csrfMatches(cookieHeader, label, submitted) {
-      const expected = csrfToken(cookieHeader, label);
+    csrfMatches(cookieHeader, label, submitted, action = "unlink") {
+      const expected = csrfToken(cookieHeader, label, action);
       return expected !== null && sameSecret(submitted, expected);
+    },
+
+    formToken,
+
+    formTokenMatches(purpose, submitted) {
+      return sameSecret(submitted, formToken(purpose));
     },
   };
 }

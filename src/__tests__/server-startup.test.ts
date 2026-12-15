@@ -94,6 +94,7 @@ describe("startServers", () => {
     });
     h.startMcpServer.mockReset().mockImplementation(async () => {
       h.calls.push("startMcpServer");
+      return { oauthRequests: null };
     });
     h.startWhatsAppConnection.mockReset();
     h.triggerRepair.mockReset();
@@ -135,6 +136,7 @@ describe("startServers", () => {
     let qrAcceptedDuringMcpStart: boolean | undefined;
     h.startMcpServer.mockImplementation(async () => {
       qrAcceptedDuringMcpStart = await accepts(qrPort);
+      return { oauthRequests: null };
     });
 
     running = await startServers({ mcpLogger: silent(), waLogger: silent() });
@@ -169,7 +171,12 @@ describe("startServers", () => {
 
       running = await startServers({ mcpLogger: silent(), waLogger: silent() });
 
-      expect(h.startMcpServer).toHaveBeenCalledWith(expect.anything(), expect.anything(), null);
+      expect(h.startMcpServer).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        null,
+        expect.anything(),
+      );
       expect(await (await fetch(qrUrl(running, "/health"))).json()).not.toHaveProperty("instance");
     });
 
@@ -180,7 +187,12 @@ describe("startServers", () => {
       running = await startServers({ mcpLogger: silent(), waLogger: silent() });
 
       const identity = { label: "empresa", description: "the company line" };
-      expect(h.startMcpServer).toHaveBeenCalledWith(expect.anything(), expect.anything(), identity);
+      expect(h.startMcpServer).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        identity,
+        expect.anything(),
+      );
       expect((await (await fetch(qrUrl(running, "/health"))).json()).instance).toEqual(identity);
     });
 

@@ -1,12 +1,11 @@
 import { randomBytes } from "node:crypto";
-import type {
-  IncomingHttpHeaders,
-  IncomingMessage,
-  RequestListener,
-  ServerResponse,
-} from "node:http";
+import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import type { Logger } from "pino";
+import type { SendNtfy } from "../ntfy.ts";
+import type { AppsClient } from "./apps.ts";
+import { createAppsRoutes } from "./apps-routes.ts";
 import type { PinGate } from "./auth.ts";
+import { clientAddress, notFound, pathOf, readForm, send, sendHtml } from "./http.ts";
 import {
   mcpUrl,
   renderHubPage,
@@ -20,12 +19,13 @@ import type { InstanceView, Poller } from "./poller.ts";
 import { en, type Strings } from "./strings.ts";
 import type { Unlinker } from "./unlink.ts";
 
-/** The only paths a login may send a visitor back to: one lower-case segment, or `/`. */
-const SAFE_NEXT = /^\/[a-z0-9-]*$/;
+/** The only paths a login may send a visitor back to: one lower-case segment, `/`, or an apps page. */
+const SAFE_NEXT = /^\/(?:[a-z0-9-]*|_hub\/apps\/[a-z0-9-]+)$/;
 const LABEL_PATH = /^\/[a-z0-9-]+$/;
 const QR_PATH = /^\/_hub\/qr\/([a-z0-9-]+)\.png$/;
 const UNLINK_PATH = /^\/_hub\/unlink\/([a-z0-9-]+)$/;
-const MAX_LOGIN_BODY_BYTES = 2048;
+const APPS_PATH = /^\/_hub\/apps\/([a-z0-9-]+)$/;
+const CONNECT_PATH = /^\/_hub\/connect\/([a-z0-9-]+)$/;
 
 export interface HubListenerOptions {
   /** The cache the page is built from. Handlers never reach an instance themselves. */
@@ -39,6 +39,13 @@ export interface HubListenerOptions {
    * exist: no button, and `/_hub/unlink/<label>` is a 404.
    */
   unlink?: Unlinker | null;
+  /**
+   * Lists, makes and revokes a number's app keys, and answers the apps that ask to connect.
+   * Without it the connected-apps page and the consent page do not exist (404).
+   */
+  apps?: AppsClient | null;
+  /** A push to the owner's phone when an app is allowed. Optional. */
+  sendNtfy?: SendNtfy;
   /** The words of every page. Defaults to English. */
   t?: Strings;
 }
@@ -55,115 +62,20 @@ export function isLoopbackPeer(remoteAddress: string | undefined): boolean {
   );
 }
 
-/**
- * Who is asking, for the attempt counters. Behind the proxy that is the LAST entry of
- * `X-Forwarded-For` (the proxy appends the peer it saw; earlier entries are the client's to
- * invent), otherwise the socket's own peer.
- */
-export function clientAddress(
-  headers: IncomingHttpHeaders,
-  remoteAddress: string | undefined,
-): string {
-  const forwarded = headers["x-forwarded-for"];
-  if (typeof forwarded === "string") return (forwarded.split(",").pop() ?? "").trim();
-  return remoteAddress ?? "unknown";
-}
-
-function pathOf(url: string): string {
-  const queryAt = url.indexOf("?");
-  return queryAt === -1 ? url : url.slice(0, queryAt);
-}
-
-function send(
-  res: ServerResponse,
-  status: number,
-  headers: Record<string, string>,
-  body: string | Buffer,
-): void {
-  res.writeHead(status, {
-    "cache-control": "no-store",
-    "x-content-type-options": "nosniff",
-    "x-frame-options": "DENY",
-    "referrer-policy": "same-origin", // not no-referrer: that makes browsers post `Origin: null`
-    ...headers,
-  });
-  res.end(body);
-}
-
-function sendHtml(
-  res: ServerResponse,
-  status: number,
-  nonce: string,
-  html: string,
-  extra: Record<string, string> = {},
-): void {
-  send(
-    res,
-    status,
-    {
-      "content-type": "text/html; charset=utf-8",
-      "content-security-policy": [
-        "default-src 'none'",
-        "img-src 'self'",
-        `style-src 'nonce-${nonce}'`,
-        `script-src 'nonce-${nonce}'`,
-        "connect-src 'self'",
-        "form-action 'self'",
-        "base-uri 'none'",
-        "frame-ancestors 'none'",
-      ].join("; "),
-      ...extra,
-    },
-    html,
-  );
-}
-
-function notFound(res: ServerResponse): void {
-  send(res, 404, { "content-type": "text/plain; charset=utf-8" }, "not found");
-}
-
-/** The request body as text, or `null` when it is longer than `limit` bytes. */
-function readBody(req: IncomingMessage, limit: number): Promise<string | null> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    let tooLong = false;
-    req.on("data", (chunk: Buffer) => {
-      size += chunk.length;
-      if (tooLong) return;
-      if (size > limit) {
-        tooLong = true;
-        chunks.length = 0;
-        resolve(null);
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", reject);
-  });
-}
-
 export function createHubListener(options: HubListenerOptions): RequestListener {
   const { poller, gate, logger, publicUrl } = options;
   const unlink = options.unlink ?? null;
   const t = options.t ?? en;
-
-  /** The posted form, or `null` after answering 413 to one longer than a form can be. */
-  async function readForm(
-    req: IncomingMessage,
-    res: ServerResponse,
-  ): Promise<URLSearchParams | null> {
-    const body = await readBody(req, MAX_LOGIN_BODY_BYTES);
-    if (body !== null) return new URLSearchParams(body);
-    send(
-      res,
-      413,
-      { "content-type": "text/plain; charset=utf-8", connection: "close" },
-      "too large",
-    );
-    return null;
-  }
+  const apps = options.apps
+    ? createAppsRoutes({
+        client: options.apps,
+        gate,
+        logger,
+        publicUrl,
+        sendNtfy: options.sendNtfy ?? (async () => {}),
+        t,
+      })
+    : null;
 
   async function login(req: IncomingMessage, res: ServerResponse, nonce: string): Promise<void> {
     const form = await readForm(req, res);
@@ -199,6 +111,7 @@ export function createHubListener(options: HubListenerOptions): RequestListener 
         unknownLabel: known ? null : asked,
         publicUrl,
         canUnlink: unlink !== null,
+        canManageApps: apps !== null,
         t,
       }),
     );
@@ -295,18 +208,34 @@ export function createHubListener(options: HubListenerOptions): RequestListener 
     }
     if (method === "POST" && path === "/_hub/login") return login(req, res, nonce);
 
+    const connectTarget = CONNECT_PATH.exec(path);
+    if (connectTarget) {
+      const label = connectTarget[1];
+      if (!apps || !poller.views().some((view) => view.label === label)) return notFound(res);
+      return apps.connect(req, res, nonce, label);
+    }
+
     if (!gate.hasSession(req.headers.cookie)) {
       sendHtml(res, 401, nonce, renderPinForm({ nonce, next: safeNext(path), failed: false, t }));
       return;
     }
     const unlinkTarget = UNLINK_PATH.exec(path);
     if (unlinkTarget) return unlinkRoute(req, res, nonce, unlinkTarget[1]);
+    const appsTarget = APPS_PATH.exec(path);
+    if (appsTarget) {
+      const label = appsTarget[1];
+      if (!apps || !poller.views().some((view) => view.label === label && view.apps_available)) {
+        return notFound(res);
+      }
+      return apps.apps(req, res, nonce, label);
+    }
     if (method !== "GET") return notFound(res);
 
     if (path === "/_hub/status.json") {
-      const instances = poller
-        .views()
-        .map((view) => ({ ...view, mcp_url: mcpUrl(publicUrl, view.label) }));
+      const instances = poller.views().map(({ apps_available: _appsAvailable, ...view }) => ({
+        ...view,
+        mcp_url: mcpUrl(publicUrl, view.label),
+      }));
       const json = JSON.stringify({ instances });
       send(res, 200, { "content-type": "application/json; charset=utf-8" }, json);
       return;

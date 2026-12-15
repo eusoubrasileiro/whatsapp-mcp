@@ -1,10 +1,17 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { FastMCP } from "fastmcp";
+import { type AppKeys, MAX_APP_KEYS } from "./app-keys.ts";
 
 const DEFAULT_REDIRECT_URIS =
   "https://claude.ai/api/mcp/auth_callback,https://claude.com/api/mcp/auth_callback";
 const CODE_LIFETIME_MS = 10 * 60 * 1000;
 const MAX_BODY_BYTES = 16 * 1024;
+/** How long a sign-in waits on the hub page for the person's answer. */
+const REQUEST_LIFETIME_MS = 10 * 60 * 1000;
+/** The most sign-ins waiting at once; the oldest is dropped past it. */
+const MAX_PENDING_REQUESTS = 100;
+const MAX_REDIRECT_URIS = 5;
+const MAX_REDIRECT_URI_LENGTH = 512;
 
 type HttpApp = ReturnType<FastMCP["getApp"]>;
 
@@ -16,13 +23,67 @@ interface Grant {
 
 interface Code extends Grant {
   expiresAt: number;
+  /** Set when the person approved on the hub: the app the new key is named after. */
+  app?: string;
+}
+
+interface PendingRequest {
+  grant: Grant;
+  state: string | null;
+  app: string;
+  expiresAt: number;
+}
+
+/**
+ * The sign-ins waiting for the person's answer on the hub page. The hub reaches these through the
+ * status port's internal routes, behind `HUB_INSTANCE_SECRET` (`qr-server.ts`).
+ */
+export interface OAuthRequests {
+  /** The app asking (the host of its callback), or `null` for an unknown or expired request. */
+  describe(id: string): { app: string } | null;
+  /** The person said yes: where to send their browser, with a code that becomes a new app key. */
+  approve(id: string): { location: string } | { error: "unknown" | "full" };
+  /** The person said no: where to send their browser, with `access_denied`. */
+  deny(id: string): { location: string } | null;
+}
+
+export interface OAuthOptions {
+  /** Where the keys handed out at the end of a sign-in are kept. */
+  appKeys?: AppKeys;
+  /**
+   * Send the person to the hub page to approve a sign-in, instead of asking them for the line's
+   * token. Needs `appKeys`. Each approved app then gets its own key, never the line's token, and
+   * any app may register (any https callback, or one on this computer), because nothing is
+   * granted until the person approves it, signed in to the hub, with the app's address shown.
+   * `OAUTH_REDIRECT_URIS`, when set, still limits which callbacks may register.
+   */
+  hubApproval?: boolean;
+}
+
+/**
+ * A callback an app may register when registration is open: https, or plain http on this
+ * computer's loopback (what desktop and command-line clients use, RFC 8252). Never credentials or
+ * a fragment.
+ */
+export function isAcceptableCallback(uri: string): boolean {
+  if (uri.length > MAX_REDIRECT_URI_LENGTH || uri.includes("#")) return false;
+  const url = URL.parse(uri);
+  if (!url || url.username || url.password) return false;
+  if (url.protocol === "https:") return true;
+  return (
+    url.protocol === "http:" &&
+    (url.hostname === "127.0.0.1" || url.hostname === "localhost" || url.hostname === "[::1]")
+  );
 }
 
 /** Mounts the line's public OAuth routes on the same listener as its MCP endpoint. */
 export function createOAuthConnector(
   token: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
-): { resourceMetadata: string; mount(app: HttpApp): void } | undefined {
+  options: OAuthOptions = {},
+):
+  | { resourceMetadata: string; mount(app: HttpApp): void; requests: OAuthRequests | null }
+  | undefined {
   const configuredIssuer = env.OAUTH_ISSUER_URL?.trim();
   if (!configuredIssuer || token === undefined) return undefined;
 
@@ -35,9 +96,15 @@ export function createOAuthConnector(
   ) {
     throw new Error("OAUTH_ISSUER_URL must be https://<domain>/<label>");
   }
+  const appKeys = options.appKeys;
+  const hubApproval = options.hubApproval === true && appKeys !== undefined;
+  const configuredRedirects = env.OAUTH_REDIRECT_URIS?.trim();
+  const openRegistration = hubApproval && !configuredRedirects;
   const allowed = new Set(
-    (env.OAUTH_REDIRECT_URIS?.trim() || DEFAULT_REDIRECT_URIS).split(",").map((uri) => uri.trim()),
+    (configuredRedirects || DEFAULT_REDIRECT_URIS).split(",").map((uri) => uri.trim()),
   );
+  const isAllowedRedirect = (uri: string) =>
+    openRegistration ? isAcceptableCallback(uri) : allowed.has(uri);
   for (const uri of allowed) {
     const url = URL.parse(uri);
     if (url?.protocol !== "https:" || url.username || url.password || uri.includes("#")) {
@@ -71,6 +138,7 @@ export function createOAuthConnector(
     createHmac("sha256", clientKey).update(payload).digest("base64url");
   const tokenHash = sha256(token);
   const codes = new Map<string, Code>();
+  const pending = new Map<string, PendingRequest>();
 
   function validateAuthorization(params: URLSearchParams): Grant | undefined {
     const clientId = params.get("client_id");
@@ -83,7 +151,7 @@ export function createOAuthConnector(
       !/^[A-Za-z0-9_-]{43}$/.test(challenge) ||
       !clientId ||
       !redirectUri ||
-      !allowed.has(redirectUri)
+      !isAllowedRedirect(redirectUri)
     )
       return undefined;
     const separator = clientId.lastIndexOf(".");
@@ -110,7 +178,8 @@ export function createOAuthConnector(
     if (
       !Array.isArray(redirectUris) ||
       redirectUris.length === 0 ||
-      !redirectUris.every((uri) => typeof uri === "string" && allowed.has(uri))
+      redirectUris.length > MAX_REDIRECT_URIS ||
+      !redirectUris.every((uri) => typeof uri === "string" && isAllowedRedirect(uri))
     )
       return oauthError("invalid_redirect_uri");
 
@@ -127,30 +196,97 @@ export function createOAuthConnector(
     );
   }
 
+  function issueCode(grant: Grant, state: string | null, app?: string): string {
+    const now = Date.now();
+    for (const [value, code] of codes) {
+      if (hasExpired(code, now)) codes.delete(value);
+    }
+    const code = randomValue();
+    codes.set(code, { ...grant, expiresAt: now + CODE_LIFETIME_MS, ...(app ? { app } : {}) });
+    const redirect = new URL(grant.redirectUri);
+    redirect.searchParams.set("code", code);
+    if (state !== null) redirect.searchParams.set("state", state);
+    return redirect.href;
+  }
+
+  /** The waiting request `id`, or `null`; expired ones are dropped on the way. */
+  function waiting(id: string): PendingRequest | null {
+    const now = Date.now();
+    for (const [value, request] of pending) {
+      if (request.expiresAt <= now) pending.delete(value);
+    }
+    return pending.get(id) ?? null;
+  }
+
+  /** Parks the sign-in and sends the person's browser to the hub page that asks them. */
+  function sendToHub(grant: Grant, state: string | null): Response {
+    const id = randomValue();
+    if (pending.size >= MAX_PENDING_REQUESTS) {
+      const oldest = pending.keys().next().value;
+      if (oldest !== undefined) pending.delete(oldest);
+    }
+    pending.set(id, {
+      grant,
+      state,
+      app: new URL(grant.redirectUri).host,
+      expiresAt: Date.now() + REQUEST_LIFETIME_MS,
+    });
+    const approval = new URL(`${origin}/_hub/connect${line}`);
+    approval.searchParams.set("request", id);
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location: approval.href,
+        "cache-control": "no-store",
+        "referrer-policy": "no-referrer",
+      },
+    });
+  }
+
+  const requests: OAuthRequests | null = hubApproval
+    ? {
+        describe(id) {
+          const request = waiting(id);
+          return request ? { app: request.app } : null;
+        },
+        approve(id) {
+          const request = waiting(id);
+          if (!request) return { error: "unknown" };
+          if (appKeys.list().length >= MAX_APP_KEYS) return { error: "full" };
+          pending.delete(id);
+          return { location: issueCode(request.grant, request.state, request.app) };
+        },
+        deny(id) {
+          const request = waiting(id);
+          if (!request) return null;
+          pending.delete(id);
+          const redirect = new URL(request.grant.redirectUri);
+          redirect.searchParams.set("error", "access_denied");
+          if (request.state !== null) redirect.searchParams.set("state", request.state);
+          return { location: redirect.href };
+        },
+      }
+    : null;
+
   async function authorize(request: Request): Promise<Response> {
     const params = new URL(request.url).searchParams;
     const grant = validateAuthorization(params);
     if (!grant) return signInPage(line.slice(1), "invalid");
+    if (hubApproval) {
+      return request.method === "GET"
+        ? sendToHub(grant, params.get("state"))
+        : signInPage(line.slice(1), "invalid");
+    }
     if (request.method === "GET") return signInPage(line.slice(1), "sign-in");
 
     const form = await readForm(request);
     const key = form.get("access_key") ?? "";
     if (!timingSafeEqual(sha256(key), tokenHash)) return signInPage(line.slice(1), "incorrect-key");
 
-    const now = Date.now();
-    for (const [value, code] of codes) {
-      if (hasExpired(code, now)) codes.delete(value);
-    }
-    const code = randomValue();
-    codes.set(code, { ...grant, expiresAt: now + CODE_LIFETIME_MS });
-    const redirect = new URL(grant.redirectUri);
-    redirect.searchParams.set("code", code);
-    const state = params.get("state");
-    if (state !== null) redirect.searchParams.set("state", state);
     return new Response(null, {
       status: 302,
       headers: {
-        location: redirect.href,
+        location: issueCode(grant, params.get("state")),
         "cache-control": "no-store",
         "referrer-policy": "no-referrer",
       },
@@ -175,14 +311,22 @@ export function createOAuthConnector(
 
     // There is no await between checking and consuming the code.
     codes.delete(value);
+    let accessToken = token;
+    if (code.app !== undefined) {
+      // Approved on the hub: this app gets a key of its own, never the line's token.
+      const made = appKeys?.create(code.app);
+      if (!made) return oauthError("invalid_grant");
+      accessToken = made.key;
+    }
     return Response.json(
-      { access_token: token, token_type: "Bearer" },
+      { access_token: accessToken, token_type: "Bearer" },
       { headers: { "cache-control": "no-store", pragma: "no-cache" } },
     );
   }
 
   return {
     resourceMetadata: origin + resourcePath,
+    requests,
     mount(app) {
       app.get(resourcePath, (c) => c.json(resource));
       app.get(`${line}/.well-known/oauth-protected-resource`, (c) => c.json(resource));

@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clientAddress } from "../hub/http.ts";
 import { PAGE_POLL_INTERVAL_MS } from "../hub/page.ts";
 import { createPoller, POLL_INTERVAL_MS } from "../hub/poller.ts";
-import { clientAddress, isLoopbackPeer, safeNext } from "../hub/server.ts";
+import { isLoopbackPeer, safeNext } from "../hub/server.ts";
 import { type FakeInstance, qrPng, startFakeInstance } from "./helpers/fake-instance.ts";
 import { englishLeaks } from "./helpers/hub-english.ts";
 import {

@@ -109,6 +109,16 @@ describe("authenticateMcpRequest", () => {
     expect(authenticateMcpRequest(request("Bearer s3cret"), "s3cret", false, metadata)).toEqual({});
   });
 
+  it("lets an app in with its own key, and only while the line has a token", async () => {
+    const isAppKey = (key: string) => key === "wak_app";
+    const check = (header: string, token: string | undefined) =>
+      statusOf(() => authenticateMcpRequest(request(header), token, false, undefined, isAppKey));
+    expect(await check("Bearer wak_app", "s3cret")).toBe("allowed");
+    expect(await check("Bearer s3cret", "s3cret")).toBe("allowed");
+    expect(await check("Bearer wak_other", "s3cret")).toBe(401);
+    expect(await check("Bearer wak_app", undefined)).toBe(401);
+  });
+
   it("trusts stdio, which has no request, with or without a token", async () => {
     expect(await statusOf(() => authenticateMcpRequest(undefined, undefined, false))).toBe(
       "allowed",

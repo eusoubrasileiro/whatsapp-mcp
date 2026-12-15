@@ -169,6 +169,26 @@ body {
   display: flex; align-items: center; justify-content: center; min-height: 44px; margin-top: 6px;
   color: var(--muted); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; border-radius: 8px;
 }
+.apps-link {
+  display: inline-flex; align-items: center; min-height: 44px; margin-top: 4px; margin-right: 16px; padding: 0 2px;
+  color: var(--ink); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; border-radius: 8px;
+}
+.btn-quiet { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+.apps { max-width: 520px; }
+.apps h2 { margin: 22px 0 10px; font-size: 1.1rem; font-weight: 750; }
+.apps > p { margin: 0 0 12px; color: var(--muted); }
+.apps .snippet { margin-top: 14px; }
+.app-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; }
+.app-row {
+  display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center;
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px;
+}
+.app-row .btn { width: auto; margin: 0; padding: 10px 14px; }
+.app-name { font-weight: 700; overflow-wrap: anywhere; }
+.app-when { color: var(--muted); font-size: 0.875rem; }
+.app-none { color: var(--muted); }
+.consent .pin { margin-bottom: 4px; letter-spacing: normal; }
+.consent > p { margin: 0 0 14px; }
 
 @media (min-width: 720px) {
   .wrap { padding: 32px 24px 64px; }
