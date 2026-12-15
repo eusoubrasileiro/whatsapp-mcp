@@ -232,9 +232,10 @@ export function createHubListener(options: HubListenerOptions): RequestListener 
     if (method !== "GET") return notFound(res);
 
     if (path === "/_hub/status.json") {
-      const instances = poller
-        .views()
-        .map((view) => ({ ...view, mcp_url: mcpUrl(publicUrl, view.label) }));
+      const instances = poller.views().map(({ apps_available: _appsAvailable, ...view }) => ({
+        ...view,
+        mcp_url: mcpUrl(publicUrl, view.label),
+      }));
       const json = JSON.stringify({ instances });
       send(res, 200, { "content-type": "application/json; charset=utf-8" }, json);
       return;
