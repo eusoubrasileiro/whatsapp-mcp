@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { getChat, getChats } from "../../database.ts";
 import { formatDbChatForJson } from "../../formatters.ts";
+import { MAX_LIMIT } from "./limits.ts";
 import type { ToolDeps, ToolRegistrar } from "./types.ts";
 
 export function registerChatsTools(server: ToolRegistrar, deps: ToolDeps): void {
@@ -15,9 +16,10 @@ export function registerChatsTools(server: ToolRegistrar, deps: ToolDeps): void 
         .number()
         .int()
         .positive()
+        .max(MAX_LIMIT)
         .optional()
         .default(20)
-        .describe("Max chats per page (default 20)"),
+        .describe("Max chats per page (default 20, at most 200)"),
       page: z
         .number()
         .int()

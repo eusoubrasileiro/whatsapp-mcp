@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { getContacts, searchDbForContacts } from "../../database.ts";
+import { MAX_LIMIT } from "./limits.ts";
 import type { ToolDeps, ToolRegistrar } from "./types.ts";
 
 export function registerContactsTools(server: ToolRegistrar, deps: ToolDeps): void {
@@ -35,9 +36,10 @@ export function registerContactsTools(server: ToolRegistrar, deps: ToolDeps): vo
         .number()
         .int()
         .positive()
+        .max(MAX_LIMIT)
         .optional()
         .default(50)
-        .describe("Max contacts to return (default 50)"),
+        .describe("Max contacts to return (default 50, at most 200)"),
     }),
     execute: async ({ query, limit }) => {
       mcpLogger.info(`[MCP Tool] Executing list_contacts, query="${query ?? ""}", limit=${limit}`);
