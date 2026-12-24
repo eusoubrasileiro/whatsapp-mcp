@@ -104,6 +104,52 @@ describe("sniffMedia", () => {
   });
 });
 
+describe("sniffMedia: formats the first table missed", () => {
+  const ftyp = (brand: string) =>
+    Buffer.concat([Buffer.from([0x00, 0x00, 0x00, 0x20]), Buffer.from(`ftyp${brand}`, "ascii")]);
+  const zipWith = (part: string) =>
+    Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(26), Buffer.from(part)]);
+
+  it("sniffs AAC in ADTS frames as audio/aac, not MP3", () => {
+    expect(sniffMedia(Buffer.from([0xff, 0xf1, 0x50, 0x80]))).toEqual({
+      mimetype: "audio/aac",
+      extension: "aac",
+    });
+    expect(sniffMedia(Buffer.from([0xff, 0xf9, 0x50, 0x80]))?.mimetype).toBe("audio/aac");
+  });
+
+  it("still sniffs an MP3 frame header as MP3", () => {
+    expect(sniffMedia(Buffer.from([0xff, 0xf3, 0x90, 0x00]))?.mimetype).toBe("audio/mpeg");
+  });
+
+  it("sniffs AMR voice notes", () => {
+    expect(sniffMedia(Buffer.from("#!AMR\n\x3c", "latin1"))).toEqual({
+      mimetype: "audio/amr",
+      extension: "amr",
+    });
+    expect(sniffMedia(Buffer.from("#!AMR-WB\n\x04", "latin1"))?.mimetype).toBe("audio/amr-wb");
+  });
+
+  it("sniffs HEIC, HEIF and AVIF photos as images, not video", () => {
+    expect(sniffMedia(ftyp("heic"))).toEqual({ mimetype: "image/heic", extension: "heic" });
+    expect(sniffMedia(ftyp("mif1"))?.mimetype).toBe("image/heif");
+    expect(sniffMedia(ftyp("avif"))).toEqual({ mimetype: "image/avif", extension: "avif" });
+  });
+
+  it("sniffs Word, Excel and PowerPoint files", () => {
+    expect(sniffMedia(zipWith("word/document.xml"))?.extension).toBe("docx");
+    expect(sniffMedia(zipWith("xl/workbook.xml"))?.extension).toBe("xlsx");
+    expect(sniffMedia(zipWith("ppt/presentation.xml"))?.extension).toBe("pptx");
+  });
+
+  it("sniffs any other ZIP as application/zip", () => {
+    expect(sniffMedia(zipWith("notes.txt"))).toEqual({
+      mimetype: "application/zip",
+      extension: "zip",
+    });
+  });
+});
+
 describe("extensionFor", () => {
   it("maps known mimetypes to file extensions", () => {
     expect(extensionFor("image/jpeg")).toBe("jpg");
