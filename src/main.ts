@@ -4,10 +4,14 @@ import { closeDatabase } from "./database.ts";
 import { createNtfy, resolveNtfyConfig } from "./ntfy.ts";
 import { createAppLoggers, startServers } from "./server-startup.ts";
 import { createFileWatchdogStore } from "./watchdog-store.ts";
+import { useSentTrackerFile } from "./webhooks/sent-tracker.ts";
 import { getConnectionState, startWhatsAppConnection } from "./whatsapp.ts";
 
 const dataDir = process.env.WHATSAPP_MCP_DATA_DIR || ".";
 const { waLogger, mcpLogger } = createAppLoggers(dataDir);
+
+// Before any send: replies sent before a restart must not come back as new messages.
+useSentTrackerFile(`${dataDir}/sent-by-us.txt`, mcpLogger);
 
 /**
  * End the process for the container's restart policy. Same cleanup as

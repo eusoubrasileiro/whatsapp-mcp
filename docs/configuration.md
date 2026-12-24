@@ -107,6 +107,7 @@ Paths are relative to `WHATSAPP_MCP_DATA_DIR` (defaults to `.` when running via 
 
 - `auth_info/` - WhatsApp authentication (Baileys multi-file auth state)
 - `watchdog-state.json` - Timestamps of the connection watchdog's recent self-restarts (the `WATCHDOG_MAX_RESTARTS` cap) and whether a "reconectado" push is owed
+- `sent-by-us.txt` - IDs of the last messages this server sent, so `get_new_messages`, `wait_for_messages` and webhooks still skip the agent's own replies after a restart
 - `data/whatsapp.db` - SQLite database (chats, messages, contacts)
 - `outbox/` - the default `SEND_FILE_LOCAL_DIR`: the only place `send_file` reads a local path from. Nothing creates it; an operator who wants to send files from the server's own disk creates it and puts them there
 - `backups/hourly/whatsapp.db` - Rolling hourly snapshot (overwritten, WAL-safe)
