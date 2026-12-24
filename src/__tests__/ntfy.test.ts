@@ -2,8 +2,27 @@ import pino, { type Logger } from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNtfy, type NtfyConfig, type NtfyMessage, resolveNtfyConfig } from "../ntfy.ts";
 
+/** Reads back an RFC 2047 `=?UTF-8?B?…?=` header value. */
+function decodeWord(value: string | null): string {
+  const m = /^=\?UTF-8\?B\?([A-Za-z0-9+/=]*)\?=$/.exec(value ?? "");
+  if (!m) throw new Error(`not an encoded-word: ${value}`);
+  return Buffer.from(m[1], "base64").toString("utf8");
+}
+
 function makeSilentLogger(): Logger {
   return pino({ level: "silent" });
+}
+
+/** Sends one push through a mocked fetch and returns what went on the wire. */
+async function pushed(
+  config: Partial<NtfyConfig>,
+  msg: NtfyMessage,
+  logger: Logger = makeSilentLogger(),
+) {
+  vi.mocked(globalThis.fetch).mockResolvedValue(new Response("", { status: 200 }));
+  await createNtfy(logger, { topicUrl: "https://ntfy.sh/t", ...config })(msg);
+  const init = vi.mocked(globalThis.fetch).mock.lastCall?.[1];
+  return { body: init?.body, headers: new Headers(init?.headers), signal: init?.signal };
 }
 
 describe("createNtfy", () => {
@@ -97,24 +116,49 @@ describe("createNtfy", () => {
     await expect(send({ title: "T", message: "M" })).resolves.toBeUndefined();
   });
 
-  it("strips non-Latin-1 characters from header values (em-dash etc.)", async () => {
-    vi.mocked(globalThis.fetch).mockResolvedValue(new Response("", { status: 200 }));
+  it("sends accented and other non-ASCII titles and tags as RFC 2047 UTF-8, not stripped", async () => {
+    const { headers, body } = await pushed(
+      {},
+      { title: "Conexão \u2014 Escaneie 📱", message: "body \u00e9 utf-8", tags: ["atenção"] },
+    );
 
-    const send = createNtfy(makeSilentLogger(), {
-      topicUrl: "https://ntfy.sh/t",
-    });
-    await send({
-      title: "WhatsApp \u2014 Escaneie",
-      message: "body \u00e9 utf-8",
-      tags: ["\u2014tag"],
-    });
+    expect(decodeWord(headers.get("Title"))).toBe("Conexão \u2014 Escaneie 📱");
+    expect(decodeWord(headers.get("Tags"))).toBe("atenção");
+    expect(body).toBe("body \u00e9 utf-8");
+  });
+  it("leaves plain ASCII header values as they are", async () => {
+    const { headers } = await pushed(
+      {},
+      { title: "WhatsApp - desconectado", message: "m", tags: ["warning"] },
+    );
 
-    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
-    const init = vi.mocked(globalThis.fetch).mock.calls[0][1];
-    const headers = new Headers(init?.headers);
-    expect(headers.get("Title")).toBe("WhatsApp  Escaneie");
-    expect(headers.get("Tags")).toBe("tag");
-    expect(init?.body).toBe("body \u00e9 utf-8");
+    expect(headers.get("Title")).toBe("WhatsApp - desconectado");
+    expect(headers.get("Tags")).toBe("warning");
+  });
+  it("percent-encodes a non-ASCII click URL", async () => {
+    const { headers } = await pushed(
+      {},
+      { title: "t", message: "m", click: "https://wa.example.com/conexão" },
+    );
+
+    expect(headers.get("Click")).toBe("https://wa.example.com/conex%C3%A3o");
+  });
+  it("gives up on a push ntfy does not take within 10 s", async () => {
+    const { signal } = await pushed({}, { title: "t", message: "m" });
+
+    expect(signal).toBeInstanceOf(AbortSignal);
+  });
+  it("never throws when the push times out", async () => {
+    vi.mocked(globalThis.fetch).mockRejectedValue(
+      new DOMException("The operation was aborted due to timeout", "TimeoutError"),
+    );
+
+    await expect(
+      createNtfy(makeSilentLogger(), { topicUrl: "https://ntfy.sh/t" })({
+        title: "t",
+        message: "m",
+      }),
+    ).resolves.toBeUndefined();
   });
 
   it("logs a delivered push at info, so an incident log can show it was sent", async () => {
@@ -180,17 +224,6 @@ describe("createNtfy", () => {
   });
 
   /** Sends one push through a fresh sender and returns what fetch received for it. */
-  async function pushed(
-    config: Partial<NtfyConfig>,
-    msg: NtfyMessage,
-    logger: Logger = makeSilentLogger(),
-  ) {
-    vi.mocked(globalThis.fetch).mockResolvedValue(new Response("", { status: 200 }));
-    await createNtfy(logger, { topicUrl: "https://ntfy.sh/t", ...config })(msg);
-    const init = vi.mocked(globalThis.fetch).mock.lastCall?.[1];
-    return { body: init?.body, headers: new Headers(init?.headers) };
-  }
-
   it("prefixes every title with the config's titlePrefix", async () => {
     const config = { titlePrefix: "[empresa] " };
 
@@ -212,13 +245,13 @@ describe("createNtfy", () => {
     expect(headers.get("Click")).toBe("https://wa.example.com/");
   });
 
-  it("still strips non-Latin-1 characters from a prefixed title", async () => {
+  it("encodes a prefixed title that has non-ASCII characters as a whole", async () => {
     const { headers } = await pushed(
       { titlePrefix: "[empresa] " },
       { title: "WhatsApp \u2014 Escaneie", message: "M" },
     );
 
-    expect(headers.get("Title")).toBe("[empresa] WhatsApp  Escaneie");
+    expect(decodeWord(headers.get("Title"))).toBe("[empresa] WhatsApp \u2014 Escaneie");
   });
 
   it("logs the title that was actually sent, prefix included", async () => {

@@ -18,6 +18,28 @@ export type NtfyMessage = {
 
 export type SendNtfy = (msg: NtfyMessage) => Promise<void>;
 
+/** A push that ntfy has not taken by then is dropped (and logged). */
+const NTFY_TIMEOUT_MS = 10_000;
+
+/**
+ * An HTTP header value that keeps accents and emoji. Header bytes are Latin-1, and ntfy reads
+ * them as UTF-8, so a raw "Conexão" arrived garbled and an em-dash or emoji was dropped. Plain
+ * ASCII goes as is; anything else goes as an RFC 2047 encoded-word, which ntfy decodes.
+ */
+function headerValue(text: string): string {
+  if (/^[\x20-\x7e]*$/.test(text)) return text;
+  return `=?UTF-8?B?${Buffer.from(text, "utf8").toString("base64")}?=`;
+}
+
+/** `decodeURI`, or the text itself when it holds a stray `%`. */
+function decodeURISafe(text: string): string {
+  try {
+    return decodeURI(text);
+  } catch {
+    return text;
+  }
+}
+
 /**
  * ntfy settings from the environment, or `null` (pushes become no-ops) when no topic is set.
  * With an instance identity, every title gets `[<label>] ` in front — here, in the config, so
@@ -44,20 +66,12 @@ export function createNtfy(logger: Logger, config: NtfyConfig | null): SendNtfy 
   // On ntfy.sh the topic name is the secret: whoever knows it reads every push. Logs get the host.
   const host = hostOf(topicUrl);
 
-  // HTTP header values must be Latin-1 (bytes 0-255). Strip anything above
-  // so em-dashes and other Unicode glyphs don't crash fetch on Title/Tags/Click.
-  // Body (POST data) is UTF-8 so accented text still works there. The \x00-\xff
-  // range IS the Latin-1 byte range we match against — the control chars in it
-  // are deliberate, hence the suppression.
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: \x00-\xff is the intended Latin-1 range
-  const toLatin1 = (s: string): string => s.replace(/[^\x00-\xff]/g, "");
-
   return async (msg) => {
     const title = `${titlePrefix}${msg.title}`;
-    const headers: Record<string, string> = { Title: toLatin1(title) };
+    const headers: Record<string, string> = { Title: headerValue(title) };
     if (msg.priority !== undefined) headers.Priority = String(msg.priority);
-    if (msg.tags && msg.tags.length > 0) headers.Tags = toLatin1(msg.tags.join(","));
-    if (msg.click) headers.Click = toLatin1(msg.click);
+    if (msg.tags && msg.tags.length > 0) headers.Tags = headerValue(msg.tags.join(","));
+    if (msg.click) headers.Click = encodeURI(decodeURISafe(msg.click));
     if (token) headers.Authorization = `Bearer ${token}`;
 
     try {
@@ -65,6 +79,8 @@ export function createNtfy(logger: Logger, config: NtfyConfig | null): SendNtfy 
         method: "POST",
         headers,
         body: msg.message,
+        // A push is a side note: never let a slow or silent ntfy hold up whoever sent it.
+        signal: AbortSignal.timeout(NTFY_TIMEOUT_MS),
       });
       if (!res.ok) {
         logger.warn({ status: res.status, host }, "ntfy returned non-2xx status");
