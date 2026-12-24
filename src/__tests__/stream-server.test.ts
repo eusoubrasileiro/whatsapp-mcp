@@ -1,6 +1,7 @@
 import type { AddressInfo } from "node:net";
 import pino from "pino";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { WebSocket as WsClient } from "ws";
 import {
   initializeDatabase,
   type Message,
@@ -172,5 +173,43 @@ describe("stream WS server", () => {
     // The connect-time listener must be gone.
     const { listenerCount } = await import("../inbound-bus.ts");
     expect(listenerCount()).toBe(0);
+  });
+
+  /** Runs `body` against a server with a 40 ms heartbeat, with a fresh token for it. */
+  async function withQuickServer(body: (url: string) => Promise<void>): Promise<void> {
+    const quick = createStreamServer({ logger, tokens, heartbeatMs: 40 });
+    await new Promise<void>((r) => quick.listen(0, "127.0.0.1", r));
+    try {
+      const { port } = quick.address() as AddressInfo;
+      const { token } = tokens.issue({ jids: null, includeFromMe: true, transcribe: false });
+      await body(`ws://127.0.0.1:${port}/stream?token=${token}`);
+    } finally {
+      quick.closeAllConnections();
+      await new Promise<void>((r) => quick.close(() => r()));
+    }
+  }
+
+  it("drops a socket that stops answering pings, and unsubscribes it", async () => {
+    await withQuickServer(async (url) => {
+      const silent = new WsClient(url, { autoPong: false });
+      const closed = new Promise<void>((r) => silent.once("close", () => r()));
+      await new Promise<void>((r) => silent.once("open", () => r()));
+
+      await closed;
+      await tick();
+      const { listenerCount } = await import("../inbound-bus.ts");
+      expect(listenerCount()).toBe(0);
+    });
+  });
+
+  it("keeps a socket that answers pings", async () => {
+    await withQuickServer(async (url) => {
+      const alive = new WsClient(url);
+      await new Promise<void>((r) => alive.once("open", () => r()));
+
+      await tick(250);
+      expect(alive.readyState).toBe(WsClient.OPEN);
+      alive.close();
+    });
   });
 });
