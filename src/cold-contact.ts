@@ -37,10 +37,13 @@ type Env = Record<string, string | undefined>;
  * skipped by the send path's own normal behaviour. `hasInboundMessage` resolves
  * the alias group, so either form reads the same history.
  *
+ * `@hosted` and `@hosted.lid` are Baileys 7's forms of the same two (a person on a hosted
+ * business account). Note that `@hosted.lid` does not end in `@lid`, so it needs its own entry.
+ *
  * Everything else — groups, newsletters, broadcasts, unknown address spaces — is
  * either not a reach-out or has no meaningful inbound history to consult.
  */
-const PERSON_DOMAINS = ["@s.whatsapp.net", "@lid"];
+const PERSON_DOMAINS = ["@s.whatsapp.net", "@lid", "@hosted", "@hosted.lid"];
 
 /**
  * Whether this jid addresses one person, and a send to it is therefore a

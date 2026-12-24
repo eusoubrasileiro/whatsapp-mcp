@@ -99,6 +99,15 @@ describe("recordSendRefusal", () => {
     expect(findBlocklistEntry([COLD])).toBeNull();
   });
 
+  it.each(["5511900000099@hosted", "10000000000099@hosted.lid"])(
+    "remembers a 463 against %s, Baileys 7's hosted form of a person",
+    (jid) => {
+      recordSendRefusal(refusal({ jid }));
+
+      expect(findBlocklistEntry([jid])?.code).toBe("463");
+    },
+  );
+
   it("ignores a group jid, which has no reach-out semantics", () => {
     recordSendRefusal(refusal({ jid: "12345-678@g.us" }));
 
