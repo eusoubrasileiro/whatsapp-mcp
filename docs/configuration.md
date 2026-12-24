@@ -82,6 +82,7 @@ unusable, and says which variable is at fault without printing a value.
 | `HUB_HOST` / `HUB_PORT` | `0.0.0.0` / `39002` | Where the hub listens. |
 | `NTFY_TOPIC_URL` / `NTFY_TOKEN` | _(unset)_ | Where the "PIN is being guessed" push goes. |
 | `LOG_LEVEL` | `info` | Pino log level. |
+| `LOG_MAX_MB` | `20` | Size (MiB, 1 to 1024) at which `wa-logs.txt` or `mcp-logs.txt` is renamed to `<name>.1` and a fresh file started. Checked at start and every 10 minutes; at most two files per log. |
 
 ## Deploy-file variables
 
