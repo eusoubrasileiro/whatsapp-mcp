@@ -7,8 +7,8 @@
  * exist in a fresh container, and typed queries against it fail at the first
  * call.
  *
- * Every statement here is idempotent (`IF NOT EXISTS`, or an `ALTER TABLE`
- * wrapped in a try), because it runs against long-lived production databases as
+ * Every statement here is idempotent (`IF NOT EXISTS`, or an `ALTER TABLE` that
+ * runs only when the column is missing), because it runs against long-lived production databases as
  * well as empty ones — that is the migration strategy.
  *
  * Extracted verbatim from `database.ts`, which the quality-gate ratchet freezes
@@ -104,13 +104,12 @@ export function applySchemaDdl(sqlite: Database.Database): void {
     `CREATE INDEX IF NOT EXISTS idx_webhook_subscriptions_tenant_active ON webhook_subscriptions (tenant_id, active);`,
   );
   // Migration for DBs created before include_from_me existed (safe to re-run).
-  try {
-    sqlite.exec(
-      `ALTER TABLE webhook_subscriptions ADD COLUMN include_from_me INTEGER NOT NULL DEFAULT 0;`,
-    );
-  } catch {
-    // Column already exists — ignore.
-  }
+  addColumnIfMissing(
+    sqlite,
+    "webhook_subscriptions",
+    "include_from_me",
+    "INTEGER NOT NULL DEFAULT 0",
+  );
 
   sqlite.exec(
     `CREATE INDEX IF NOT EXISTS idx_jid_aliases_canonical ON jid_aliases (canonical_jid);`,
@@ -135,11 +134,23 @@ export function applySchemaDdl(sqlite: Database.Database): void {
     ["media_object_key", "TEXT"],
   ] as const;
   for (const [col, type] of mediaColumns) {
-    try {
-      sqlite.exec(`ALTER TABLE messages ADD COLUMN ${col} ${type};`);
-    } catch {
-      // Column already exists — ignore
-    }
+    addColumnIfMissing(sqlite, "messages", col, type);
   }
   sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_messages_media_type ON messages (media_type);`);
+}
+
+/**
+ * Adds a column only when the table lacks it. Checking first, instead of running the ALTER
+ * and ignoring any error, lets a real failure (a locked or read-only database, a full disk)
+ * stop the start rather than leave the schema short and break later writes.
+ */
+function addColumnIfMissing(
+  sqlite: Database.Database,
+  table: string,
+  column: string,
+  definition: string,
+): void {
+  const columns = sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+  if (columns.some((c) => c.name === column)) return;
+  sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
 }
