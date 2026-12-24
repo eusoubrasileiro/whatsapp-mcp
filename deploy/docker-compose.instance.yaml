@@ -199,9 +199,10 @@ services:
 
   # This number's own media store. The service key is the same for every number (the project
   # name keeps them apart), which is why the app reaches it by container name. Runs RustFS;
-  # the key and the env names keep their old `minio` spelling.
+  # the key and the env names keep their old `minio` spelling. The tag is pinned so a redeploy
+  # never pulls a new store release by surprise; bump it on purpose, in its own change.
   minio:
-    image: rustfs/rustfs:latest
+    image: rustfs/rustfs:1.0.7
     container_name: whatsapp-mcp-${INSTANCE}-minio
     restart: unless-stopped
     command: server /data --console-address ":9001"

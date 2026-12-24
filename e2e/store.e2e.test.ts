@@ -18,7 +18,7 @@ import {
  * it is shown here are the layout at 66c793c, kept as fixtures; the deploy files are shown to it
  * by the specs that use it.
  *
- * Needs Docker and the image `rustfs/rustfs:latest` (nothing is pulled); it fails, never skips,
+ * Needs Docker and the image `rustfs/rustfs:1.0.7` (nothing is pulled); it fails, never skips,
  * without them.
  */
 

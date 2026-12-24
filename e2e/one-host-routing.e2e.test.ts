@@ -35,7 +35,7 @@ import {
  * checks what a client of https://wa.e2e.test sees. WhatsApp is never connected, and no spec
  * calls `get_connection_status`.
  *
- * Needs Docker with the images `traefik:v3.6.6` and `rustfs/rustfs:latest` (nothing is pulled);
+ * Needs Docker with the images `traefik:v3.6.6` and `rustfs/rustfs:1.0.7` (nothing is pulled);
  * it fails, never skips, without them.
  */
 

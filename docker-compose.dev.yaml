@@ -1,7 +1,7 @@
 services:
   # service name kept as 'minio' for DNS compat; runs RustFS
   minio:
-    image: rustfs/rustfs:latest
+    image: rustfs/rustfs:1.0.7
     command: server /data --console-address ":9001"
     ports:
       - "127.0.0.1:9000:9000"

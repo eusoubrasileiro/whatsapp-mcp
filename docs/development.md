@@ -80,7 +80,7 @@ not call `get_connection_status` from a spec — while disconnected it starts a 
 The pre-push e2e leg runs this suite.
 
 Five specs cover the deploy files rather than one server. They need Docker with two images
-pulled once: the Traefik version the routing spec pins and `rustfs/rustfs:latest`. Without an
+pulled once: the Traefik version the routing spec pins and `rustfs/rustfs:1.0.7`. Without an
 image a spec fails, never skips, and the failure prints the `docker pull` line.
 
 - `deploy-compose` renders `deploy/docker-compose.yaml` and
