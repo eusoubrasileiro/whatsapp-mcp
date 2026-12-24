@@ -385,7 +385,9 @@ export function storeChat(chat: Partial<Chat> & { jid: string }): void {
         target: schema.chats.jid,
         set: {
           name: sql`COALESCE(excluded.name, chats.name)`,
-          lastMessageTime: sql`COALESCE(excluded.last_message_time, chats.last_message_time)`,
+          // Keep the newer time: history sync and chat updates can carry an older
+          // timestamp than the last live message, which must not move the chat back.
+          lastMessageTime: sql`NULLIF(MAX(COALESCE(excluded.last_message_time, ''), COALESCE(chats.last_message_time, '')), '')`,
         },
       })
       .run();
