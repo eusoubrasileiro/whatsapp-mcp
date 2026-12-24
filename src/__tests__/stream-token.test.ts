@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createStreamTokenStore } from "../stream/token.ts";
+import { createStreamTokenStore, readStreamTokenTtlMs } from "../stream/token.ts";
 
 describe("stream token store", () => {
   function fixedClock(start = 1_000_000) {
@@ -67,5 +67,65 @@ describe("stream token store", () => {
     const a = store.issue({ jids: null, includeFromMe: false, transcribe: true });
     const b = store.issue({ jids: null, includeFromMe: false, transcribe: true });
     expect(a.token).not.toBe(b.token);
+  });
+});
+
+describe("readStreamTokenTtlMs", () => {
+  it.each([
+    ["1", 1000],
+    ["1800", 1_800_000],
+    [" 60 ", 60_000],
+    ["86400", 86_400_000],
+  ])("reads %j as %d ms", (raw, ms) => {
+    expect(readStreamTokenTtlMs(raw)).toBe(ms);
+  });
+
+  it.each([
+    undefined,
+    "",
+    "0",
+    "-5",
+    "1h",
+    "30m",
+    "1e3",
+    "1.5",
+    "NaN",
+    "Infinity",
+    "86401",
+    "9999999",
+  ])("falls back to the default for %j", (raw) => {
+    expect(readStreamTokenTtlMs(raw)).toBeUndefined();
+  });
+});
+
+describe("stream token store lifetime guards", () => {
+  const scope = { jids: null, includeFromMe: false, transcribe: false };
+
+  it.each([Number.NaN, 0, -1, Number.POSITIVE_INFINITY])(
+    "still expires tokens when given a ttl of %d",
+    (ttlMs) => {
+      let t = 0;
+      const store = createStreamTokenStore({ ttlMs, now: () => t });
+      const issued = store.issue(scope);
+
+      t += 30 * 60_000;
+      expect(store.verify(issued.token)).toBeNull();
+    },
+  );
+
+  it("drops expired tokens when it issues a new one", () => {
+    let t = 0;
+    let n = 0;
+    const store = createStreamTokenStore({
+      ttlMs: 1000,
+      now: () => t,
+      generateToken: () => `tok${n++}`,
+    });
+    store.issue(scope);
+    t += 2000;
+    const fresh = store.issue(scope);
+
+    expect(store.verify("tok0")).toBeNull();
+    expect(store.verify(fresh.token)).toEqual(scope);
   });
 });
