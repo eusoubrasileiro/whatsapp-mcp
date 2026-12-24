@@ -32,9 +32,11 @@ Without a label none of the three appears and every output is as before.
 | Tool | Description |
 |------|-------------|
 | `list_messages` | Get message history with pagination and date filtering |
-| `get_messages_today` | Convenience tool for today's messages |
+| `get_messages_today` | Today's messages, from midnight in `MESSAGES_TIME_ZONE` |
 | `search_messages` | Full-text search with optional date filtering |
 | `get_message_context` | Get messages before/after a target message |
+
+`from_date` / `to_date` are both inclusive. A date alone (`2025-01-31`) covers that whole day in `MESSAGES_TIME_ZONE`; a time may carry an offset (`2025-01-31T10:00-03:00`), and without one it is read in that zone too. Anything else is refused with an error.
 
 
 ### Chats
