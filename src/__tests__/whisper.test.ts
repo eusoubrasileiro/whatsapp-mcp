@@ -177,6 +177,16 @@ describe("transcribeAudio", () => {
     await expect(transcribeAudio({ buffer: Buffer.from("x") })).rejects.toThrow(/429/);
   });
 
+  it.each([
+    "<html><body>502 Bad Gateway</body></html>",
+    '{"text": "olá, queria saber',
+    "olá mundo",
+  ])("throws on a 200 body that is not JSON (%j)", async (body) => {
+    process.env.OPENROUTER_API_KEY = "k";
+    fetchMock.mockResolvedValue({ ok: true, status: 200, text: async () => body });
+    await expect(transcribeAudio({ buffer: Buffer.from("x") })).rejects.toThrow(/not JSON/);
+  });
+
   it("throws rather than passing an unrecognised body off as speech", async () => {
     // Handing {"error":...} to an agent as the sender's words is the worst
     // available failure — it fabricates what a human said.
@@ -200,5 +210,43 @@ describe("transcribeAudio", () => {
     const tooBig = Buffer.alloc(24 * 1024 * 1024 + 1);
     await expect(transcribeAudio({ buffer: tooBig })).rejects.toThrow(/24 MB/);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // --- timeouts ---------------------------------------------------------------
+
+  it("bounds the request with a timeout signal", async () => {
+    process.env.OPENROUTER_API_KEY = "k";
+    fetchMock.mockResolvedValue(okJson({ text: "oi" }));
+
+    await transcribeAudio({ buffer: Buffer.from("x"), filename: "a.flac" });
+
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("reports a timed-out request as a TranscribeError", async () => {
+    process.env.OPENROUTER_API_KEY = "k";
+    fetchMock.mockRejectedValue(
+      new DOMException("The operation was aborted due to timeout", "TimeoutError"),
+    );
+
+    await expect(transcribeAudio({ buffer: Buffer.from("x"), filename: "a.flac" })).rejects.toThrow(
+      TranscribeError,
+    );
+  });
+
+  it("reports an answer that stalls mid-body as a TranscribeError", async () => {
+    process.env.OPENROUTER_API_KEY = "k";
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => {
+        throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+      },
+    });
+
+    await expect(transcribeAudio({ buffer: Buffer.from("x"), filename: "a.flac" })).rejects.toThrow(
+      /Whisper request failed: The operation was aborted due to timeout/,
+    );
   });
 });

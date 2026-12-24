@@ -31,6 +31,9 @@ export interface DescribeOptions {
   logger?: Logger;
 }
 
+/** Longest wait for one image description, upload and answer included. */
+const VISION_TIMEOUT_MS = 60_000;
+
 export class DescribeError extends Error {
   override cause?: unknown;
   constructor(message: string, cause?: unknown) {
@@ -71,17 +74,19 @@ export async function describeImage(opts: DescribeOptions): Promise<DescribeResu
   };
 
   let res: Response;
+  let body: string;
   try {
     res = await fetch(`${OPENROUTER_BASE_URL}/chat/completions`, {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+      // Covers the answer's body too, so a stalled model can't hold download_media open.
+      signal: AbortSignal.timeout(VISION_TIMEOUT_MS),
     });
+    body = await res.text();
   } catch (err) {
     throw new DescribeError(`OpenRouter vision request failed: ${(err as Error).message}`, err);
   }
-
-  const body = await res.text();
   if (!res.ok) {
     throw new DescribeError(
       `OpenRouter vision request failed: HTTP ${res.status} — ${body.trim()}`,

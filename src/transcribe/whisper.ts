@@ -82,6 +82,9 @@ export interface TranscribeOptions {
   logger?: Logger;
 }
 
+/** Longest wait for one transcription, upload and answer included. */
+const WHISPER_TIMEOUT_MS = 120_000;
+
 export class TranscribeError extends Error {
   override cause?: unknown;
   constructor(message: string, cause?: unknown) {
@@ -113,8 +116,9 @@ function readTranscript(body: string): { text: string; duration_s?: number } {
   try {
     parsed = JSON.parse(body);
   } catch {
-    // A provider that ignored response_format and replied with the bare string.
-    return { text: body.trim() };
+    // Every route is asked for verbose_json. A body that is not JSON is a proxy's error page
+    // or a cut-off reply, and handing it to an agent would put words in the sender's mouth.
+    throw new TranscribeError("Transcription response was not JSON.");
   }
   if (typeof parsed === "object" && parsed !== null && "text" in parsed) {
     const { text, duration } = parsed as { text?: unknown; duration?: unknown };
@@ -167,17 +171,20 @@ export async function transcribeAudio(opts: TranscribeOptions): Promise<Transcri
   form.append("response_format", "verbose_json");
 
   let res: Response;
+  let body: string;
   try {
     res = await fetch(`${route.baseUrl}/audio/transcriptions`, {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}` },
       body: form,
+      // Covers the answer's body too: a provider that stalls mid-reply must not hold
+      // download_media (or a webhook's transcription) open for ever.
+      signal: AbortSignal.timeout(WHISPER_TIMEOUT_MS),
     });
+    body = (await res.text()).trim();
   } catch (err) {
     throw new TranscribeError(`${provider} Whisper request failed: ${(err as Error).message}`, err);
   }
-
-  const body = (await res.text()).trim();
   if (!res.ok) {
     throw new TranscribeError(`${provider} Whisper request failed: HTTP ${res.status} — ${body}`);
   }
