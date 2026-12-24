@@ -17,6 +17,7 @@ import {
   recordJidMapping,
   resetDatabase,
   resolveDbPath,
+  runInTransaction,
   searchDbForContacts,
   searchMessages,
   storeChat,
@@ -33,6 +34,31 @@ describe("database", () => {
 
   afterEach(() => {
     resetDatabase();
+  });
+
+  // ── runInTransaction ─────────────────────────────────────────────
+
+  describe("runInTransaction", () => {
+    it("commits every write in the batch and returns the callback's value", () => {
+      const count = runInTransaction(() => {
+        storeChat({ jid: "a@s.whatsapp.net", name: "A" });
+        storeChat({ jid: "b@s.whatsapp.net", name: "B" });
+        return 2;
+      });
+      expect(count).toBe(2);
+      expect(getChat("a@s.whatsapp.net", false)).not.toBeNull();
+      expect(getChat("b@s.whatsapp.net", false)).not.toBeNull();
+    });
+
+    it("rolls the whole batch back when the callback throws", () => {
+      expect(() =>
+        runInTransaction(() => {
+          storeChat({ jid: "a@s.whatsapp.net", name: "A" });
+          throw new Error("crash mid-batch");
+        }),
+      ).toThrow("crash mid-batch");
+      expect(getChat("a@s.whatsapp.net", false)).toBeNull();
+    });
   });
 
   // ── storeChat / getChat ──────────────────────────────────────────

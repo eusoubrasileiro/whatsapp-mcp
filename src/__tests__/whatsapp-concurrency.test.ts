@@ -13,9 +13,19 @@ vi.mock("@amiticia/baileys-client", async (importOriginal) => {
   };
 });
 
+const tx = vi.hoisted(() => ({ depth: 0 }));
+
 vi.mock("../database.ts", () => ({
   storeMessage: vi.fn(),
   storeChat: vi.fn(),
+  runInTransaction: vi.fn((fn: () => unknown) => {
+    tx.depth++;
+    try {
+      return fn();
+    } finally {
+      tx.depth--;
+    }
+  }),
   storeContact: vi.fn(),
 }));
 
@@ -36,6 +46,7 @@ vi.mock("node:fs", async (importOriginal) => {
 });
 
 import { downloadMedia as baileysDownloadMedia, startConnection } from "@amiticia/baileys-client";
+import { runInTransaction, storeChat, storeContact } from "../database.ts";
 import {
   connectionState,
   downloadMedia,
@@ -347,5 +358,32 @@ describe("downloadMedia concurrency", () => {
     await expect(downloadMedia(makeDownloadParams("msg1"))).rejects.toThrow(
       "Cannot download media: WhatsApp socket not connected.",
     );
+  });
+});
+
+describe("history sync", () => {
+  beforeEach(() => {
+    connectionState.status = "disconnected";
+    socketState.socket = null;
+  });
+
+  it("stores a history batch inside one transaction", async () => {
+    vi.mocked(startConnection).mockResolvedValue(mockStartConnectionResult() as any);
+    await startWhatsAppConnection(mockLogger);
+    const { hooks } = vi.mocked(startConnection).mock.lastCall![0] as any;
+
+    const depthAtStore: number[] = [];
+    vi.mocked(storeChat).mockImplementation(() => void depthAtStore.push(tx.depth));
+    vi.mocked(storeContact).mockImplementation(() => void depthAtStore.push(tx.depth));
+    vi.mocked(runInTransaction).mockClear();
+
+    await hooks.onHistorySync({
+      contacts: [{ id: "5511@s.whatsapp.net", name: "Ana" }],
+      chats: [{ id: "5511@s.whatsapp.net", conversationTimestamp: 1_700_000_000 }],
+      messages: [],
+    });
+
+    expect(runInTransaction).toHaveBeenCalledOnce();
+    expect(depthAtStore).toEqual([1, 1]);
   });
 });
