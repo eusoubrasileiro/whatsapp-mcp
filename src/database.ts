@@ -21,6 +21,7 @@ import type { Logger } from "pino";
 import { chatDisplayName } from "./db/chat-display-name.ts";
 import { applySchemaDdl } from "./db/ddl.ts";
 import * as schema from "./db/schema.ts";
+import { containsPattern, foldText } from "./search-text.ts";
 
 /**
  * Resolves the SQLite DB path with the same precedence as src/whatsapp.ts:34
@@ -118,6 +119,7 @@ export function initializeDatabase(dbPath?: string): Database.Database {
   const sqlite = sqliteInstance;
 
   sqlite.pragma("journal_mode = WAL");
+  sqlite.function("fold_text", { deterministic: true }, foldText);
 
   applySchemaDdl(sqlite);
 
@@ -568,8 +570,8 @@ export function getChats(
     if (query) {
       chatFilters.push(
         or(
-          like(sql`LOWER(${chatDisplayName()})`, `%${query.toLowerCase()}%`),
-          like(schema.chats.jid, `%${query}%`),
+          textContains(chatDisplayName(), query),
+          sql`${schema.chats.jid} LIKE ${containsPattern(query)} ESCAPE '\\'`,
         ) as SQL,
       );
     }
@@ -763,6 +765,14 @@ export function searchDbForContacts(
   }
 }
 
+/**
+ * `column` contains `query`, ignoring case and accents, with `%` and `_` in the
+ * query taken literally. See search-text.ts.
+ */
+function textContains(column: SQLWrapper, query: string): SQL {
+  return sql`fold_text(${column}) LIKE ${containsPattern(foldText(query) ?? "")} ESCAPE '\\'`;
+}
+
 export function searchMessages(
   searchQuery: string,
   chatJid?: string | null,
@@ -774,10 +784,7 @@ export function searchMessages(
   const db = getDb();
   try {
     const offset = page * limit;
-    const searchPattern = `%${searchQuery}%`;
-    const filters: SQL[] = [
-      like(sql`LOWER(${schema.messages.content})`, searchPattern.toLowerCase()),
-    ];
+    const filters: SQL[] = [textContains(schema.messages.content, searchQuery)];
 
     if (chatJid) {
       filters.push(inArray(schema.messages.chatJid, getAliasGroup(chatJid)));
