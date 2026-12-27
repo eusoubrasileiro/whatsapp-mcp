@@ -11,6 +11,7 @@ import {
   normalizeJid,
   type ParsedMessage,
   parseMessage,
+  parseMessageEdit,
   type SocketState,
   sendMediaMessage,
   sendTextMessage,
@@ -30,6 +31,7 @@ import {
   storeContact,
   storeMessage,
 } from "./database.ts";
+import { applyMessageEdit } from "./db/message-edits.ts";
 import { readNonNegativeNumber } from "./env-config.ts";
 import { emitInbound } from "./inbound-bus.ts";
 import { assertMimeForType, resolveMediaInput } from "./media-input.ts";
@@ -302,6 +304,12 @@ async function doStartConnection(logger: P.Logger, attemptId: number): Promise<v
       // report success for a message that never landed. Surface it in the logs.
       onMessagesUpdate: async (updates) => {
         logAckErrors(updates, logger);
+        for (const update of updates) {
+          const edit = parseMessageEdit(update);
+          if (!edit) continue;
+          const applied = applyMessageEdit(edit);
+          logger.info({ msgId: edit.id, chatId: edit.chat_jid, applied }, "Message edit received");
+        }
       },
 
       onMessageUpsert: async (messages, type) => {

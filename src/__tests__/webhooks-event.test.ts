@@ -38,8 +38,18 @@ describe("buildInboundEvent", () => {
       is_from_me: false,
       content: "lê o arquivo X",
       transcript: null,
+      reply_to: null,
       media: null,
     });
+  });
+
+  it("names the message a reply answers", () => {
+    const event = buildInboundEvent(
+      sub,
+      makeMessage({ quoted_id: "Q1", quoted_sender: "111@lid", quoted_text: "Friday?" }),
+    );
+
+    expect(event.reply_to).toEqual({ id: "Q1", sender_jid: "111@lid", excerpt: "Friday?" });
   });
 
   it("includes a typed media indicator for media messages", () => {

@@ -22,6 +22,13 @@ export function buildInboundEvent(
     is_from_me: msg.is_from_me,
     content: msg.content,
     transcript,
+    reply_to: msg.quoted_id
+      ? {
+          id: msg.quoted_id,
+          sender_jid: msg.quoted_sender ?? null,
+          excerpt: msg.quoted_text ?? null,
+        }
+      : null,
     media: msg.media_type
       ? {
           type: msg.media_type,

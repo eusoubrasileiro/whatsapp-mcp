@@ -8,12 +8,7 @@
  */
 
 import type { Message } from "../database.ts";
-
-export interface StreamFrameReplyTo {
-  id: string;
-  sender_display: string;
-  excerpt: string;
-}
+import type { ReplyTo } from "../reply-to.ts";
 
 export interface StreamFrameMedia {
   type: string;
@@ -34,13 +29,8 @@ export interface StreamFrame {
   is_from_me: boolean;
   content: string;
   timestamp: string;
-  /**
-   * Quoted-reply context ("Para o Dave 👆"). Always `null` today: the current
-   * parse/persistence layer does not carry the quoted message. The field is part
-   * of the contract so consumers can start reading it the moment the data lands
-   * (see docs/agent-presence-stream-recipe.md → "Known gaps").
-   */
-  reply_to: StreamFrameReplyTo | null;
+  /** The message this one answers ("Para o Dave 👆"), or null when it is not a reply. */
+  reply_to: ReplyTo | null;
   media: StreamFrameMedia | null;
 }
 
@@ -49,6 +39,7 @@ export function buildStreamFrame(
   seq: number,
   senderDisplay: string,
   transcription: string | null = null,
+  replyTo: ReplyTo | null = null,
 ): StreamFrame {
   return {
     seq,
@@ -60,7 +51,7 @@ export function buildStreamFrame(
     is_from_me: msg.is_from_me,
     content: msg.content,
     timestamp: msg.timestamp.toISOString(),
-    reply_to: null,
+    reply_to: replyTo,
     media: msg.media_type
       ? {
           type: msg.media_type,

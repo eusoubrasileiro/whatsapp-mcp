@@ -36,6 +36,9 @@ Without a label none of the three appears and every output is as before.
 | `search_messages` | Full-text search with optional date filtering |
 | `get_message_context` | Get messages before/after a target message |
 
+An edited message reads as its newest text, with `edited: true`. `reply_to` names the message a
+quoted reply answers (`id`, `sender_jid`, `sender_display`, `excerpt`) and is `null` otherwise.
+
 
 ### Chats
 | Tool | Description |

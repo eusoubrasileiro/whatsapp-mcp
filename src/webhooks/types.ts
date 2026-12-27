@@ -48,6 +48,9 @@ export interface InboundMessageInput {
   media_type: string | null;
   mimetype: string | null;
   file_length: number | null;
+  quoted_id?: string | null;
+  quoted_sender?: string | null;
+  quoted_text?: string | null;
 }
 
 /** The JSON event delivered to a subscriber. */
@@ -62,6 +65,8 @@ export interface InboundMessageEvent {
   is_from_me: boolean;
   content: string;
   transcript: string | null;
+  /** The message this one answers, or null when it is not a reply. */
+  reply_to: { id: string; sender_jid: string | null; excerpt: string | null } | null;
   media: {
     type: string;
     mimetype: string | null;

@@ -9,6 +9,7 @@
 
 import { type Chat as DbChat, type Message as DbMessage, getContactName } from "./database.ts";
 import type { UnansweredChat } from "./db/unanswered.ts";
+import { describeReplyTo } from "./reply-to.ts";
 
 export function formatDbMessageForJson(msg: DbMessage) {
   const contactName = msg.sender ? getContactName(msg.sender) : null;
@@ -24,7 +25,10 @@ export function formatDbMessageForJson(msg: DbMessage) {
     content: msg.content,
     timestamp: msg.timestamp.toISOString(),
     is_from_me: msg.is_from_me,
+    reply_to: describeReplyTo(msg),
   };
+
+  if (msg.edited) result.edited = true;
 
   if (msg.media_type) {
     result.media = {

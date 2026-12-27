@@ -122,8 +122,8 @@ export function applySchemaDdl(sqlite: Database.Database): void {
     `CREATE INDEX IF NOT EXISTS idx_chats_last_message_time ON chats (last_message_time);`,
   );
 
-  // Media columns migration (safe to run on existing DBs)
-  const mediaColumns = [
+  // Columns added to messages after its first version (safe to run on existing DBs)
+  const addedColumns = [
     ["media_type", "TEXT"],
     ["mimetype", "TEXT"],
     ["media_key", "TEXT"],
@@ -133,8 +133,13 @@ export function applySchemaDdl(sqlite: Database.Database): void {
     ["file_sha256", "TEXT"],
     ["file_enc_sha256", "TEXT"],
     ["media_object_key", "TEXT"],
+    ["edited_at", "TEXT"],
+    ["original_content", "TEXT"],
+    ["quoted_id", "TEXT"],
+    ["quoted_sender", "TEXT"],
+    ["quoted_text", "TEXT"],
   ] as const;
-  for (const [col, type] of mediaColumns) {
+  for (const [col, type] of addedColumns) {
     try {
       sqlite.exec(`ALTER TABLE messages ADD COLUMN ${col} ${type};`);
     } catch {

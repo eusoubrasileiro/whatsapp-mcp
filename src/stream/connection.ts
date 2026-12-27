@@ -15,6 +15,7 @@
 import type { Logger } from "pino";
 import type { Message } from "../database.ts";
 import type { NewMessagesResult } from "../monitoring.ts";
+import type { ReplyTo } from "../reply-to.ts";
 import { buildStreamFrame, type StreamFrame } from "./frame.ts";
 import type { StreamScope } from "./token.ts";
 
@@ -31,6 +32,8 @@ export interface StreamConnectionDeps {
   readDelta: (opts: ReadDeltaOpts) => NewMessagesResult;
   /** Resolve a display name for the sender (mirrors `formatDbMessageForJson`). */
   resolveSenderDisplay: (msg: Message) => string;
+  /** The message a reply answers (default: none). */
+  resolveReplyTo?: (msg: Message) => ReplyTo | null;
   /** Fetch + transcribe a voice note, or resolve null. Never throws. */
   transcribe: (msg: Message) => Promise<string | null>;
   /** Deliver one frame to the wire. */
@@ -94,7 +97,13 @@ export class StreamConnection {
             transcription = await this.deps.transcribe(m);
           }
           this.deps.send(
-            buildStreamFrame(m, ++this.seq, this.deps.resolveSenderDisplay(m), transcription),
+            buildStreamFrame(
+              m,
+              ++this.seq,
+              this.deps.resolveSenderDisplay(m),
+              transcription,
+              this.deps.resolveReplyTo?.(m) ?? null,
+            ),
           );
         }
 
