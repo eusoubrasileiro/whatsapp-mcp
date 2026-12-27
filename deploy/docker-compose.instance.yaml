@@ -57,7 +57,7 @@
 #   AUDIO_PROVIDER        transcription route: openrouter (default) | groq | openai.
 #                         Rollback lanes only — set this, never rely on key presence.
 #   MEDIA_AUTOSAVE        off = keep media only when download_media asks (default on)
-#   MEDIA_AUTOSAVE_MAX_MB largest file saved on arrival, in MiB (default 100)
+#   MEDIA_AUTOSAVE_MAX_MB largest file saved on arrival, in MiB (default 16)
 #   VISION_MODEL          OpenRouter model id for describe=true (default openai/gpt-6-luna)
 #   WATCHDOG_RESTART_AFTER_S  seconds the WhatsApp socket may stay down before the
 #                         process exits for `restart: unless-stopped` (default 600; 0 = off)
@@ -125,7 +125,7 @@ services:
       S3_SKIP_POLICY: "false"
       MEDIA_PUBLIC_BASE_URL: https://${PUBLIC_DOMAIN}/${INSTANCE}/media
       TENANT_ID: ${TENANT_ID:-${INSTANCE}}
-      # Media is saved as it arrives. Empty means on, up to 100 MiB per file.
+      # Media is saved as it arrives. Empty means on, up to 16 MiB per file.
       MEDIA_AUTOSAVE: ${MEDIA_AUTOSAVE:-}
       MEDIA_AUTOSAVE_MAX_MB: ${MEDIA_AUTOSAVE_MAX_MB:-}
       # ── Audio transcription + image description (download_media flags) ──

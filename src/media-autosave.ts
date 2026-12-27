@@ -26,6 +26,8 @@ const RETRY_AFTER_MS = [MINUTE, 5 * MINUTE, 30 * MINUTE, 120 * MINUTE, 720 * MIN
 /** WhatsApp's file server: link expired, never there, removed. */
 const GONE_STATUS = new Set([403, 404, 410]);
 const MIN_FREE_BYTES = 5 * 1024 * MIB;
+/** What the store takes inside its default memory ceiling; a larger file can get it killed. */
+const DEFAULT_MAX_MIB = 16;
 const LIVE_MS = 10 * MINUTE;
 const TICK_MS = 30_000;
 
@@ -45,7 +47,8 @@ export function readMediaAutosaveEnv(
   );
   return {
     enabled: env.S3_ENABLED === "true" && wanted === "on",
-    maxBytes: (readNonNegativeNumber(env.MEDIA_AUTOSAVE_MAX_MB, 100) || 100) * MIB,
+    maxBytes:
+      (readNonNegativeNumber(env.MEDIA_AUTOSAVE_MAX_MB, DEFAULT_MAX_MIB) || DEFAULT_MAX_MIB) * MIB,
   };
 }
 

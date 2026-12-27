@@ -248,12 +248,12 @@ describe("settings", () => {
   it("is on with a media store, off without one or when turned off, and a typo keeps it on", () => {
     expect(readMediaAutosaveEnv({ S3_ENABLED: "true" })).toEqual({
       enabled: true,
-      maxBytes: 100 * 1024 * 1024,
+      maxBytes: 16 * 1024 * 1024,
     });
     expect(readMediaAutosaveEnv({}).enabled).toBe(false);
     expect(readMediaAutosaveEnv({ S3_ENABLED: "true", MEDIA_AUTOSAVE: "OFF" }).enabled).toBe(false);
     expect(readMediaAutosaveEnv({ S3_ENABLED: "true", MEDIA_AUTOSAVE: "nope" }).enabled).toBe(true);
     expect(readMediaAutosaveEnv({ MEDIA_AUTOSAVE_MAX_MB: "5" }).maxBytes).toBe(5 * 1024 * 1024);
-    expect(readMediaAutosaveEnv({ MEDIA_AUTOSAVE_MAX_MB: "0" }).maxBytes).toBe(100 * 1024 * 1024);
+    expect(readMediaAutosaveEnv({ MEDIA_AUTOSAVE_MAX_MB: "0" }).maxBytes).toBe(16 * 1024 * 1024);
   });
 });
