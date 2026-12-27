@@ -49,10 +49,26 @@ fi
 
 export PUSH_LOCAL_SHA PUSH_REMOTE_SHA PUSH_REMOTE_REF
 
-pnpm exec tsc --noEmit
+# A push that failed only after every check passed (network, GitHub) is sent again without them.
+gate_passed="$(git rev-parse --absolute-git-dir)/pre-push-passed"
+if [ "$(cat "$gate_passed" 2>/dev/null)" = "$PUSH_LOCAL_SHA" ]; then
+  echo "[pre-push] $PUSH_LOCAL_SHA already passed every check here: sending it again without them"
+  exit 0
+fi
+rm -f "$gate_passed"
+# The checks read the working tree, so a pass counts for the commit only when the two are equal.
+at_pushed_commit() {
+  [ "$(git rev-parse HEAD)" = "$PUSH_LOCAL_SHA" ] && [ -z "$(git status --porcelain)" ]
+}
+tested_as_pushed=0
+if at_pushed_commit; then tested_as_pushed=1; fi
+
+. scripts/lib/worktree-lock.sh
+# Each heavy leg takes its own turn in the machine's line; the light ones do not wait.
+sh scripts/gate-lock.sh pool pnpm exec tsc --noEmit
 pnpm test:harness
 pnpm lint
-pnpm test:coverage
+sh scripts/gate-lock.sh pool pnpm test:coverage
 
 # === e2e ====================================================================
 # Path-triggered, so a docs-only push stays fast. UNCERTAINTY DEFAULTS TO RUN
@@ -63,7 +79,7 @@ e2e_decision="$(printf '%s\n' "$stdin_data" | node scripts/lib/push-refs.mjs e2e
 if [ "$e2e_decision" != "skip" ]; then
   if node -e "process.exit(require('./package.json').scripts?.['test:e2e'] ? 0 : 1)"; then
     echo "[pre-push] running e2e (server, schema or e2e changes, or a new branch)"
-    pnpm test:e2e
+    sh scripts/gate-lock.sh pool pnpm test:e2e
   else
     # Loud, never silent: a leg that runs nothing must not read as green (§8.2).
     echo "[pre-push] WARNING: no test:e2e script yet — the e2e leg ran NOTHING"
@@ -85,7 +101,7 @@ pnpm quality-gate
 mutation_decision="$(printf '%s\n' "$stdin_data" | node scripts/lib/push-refs.mjs mutation || true)"
 if [ "$mutation_decision" != "skip" ]; then
   echo "[pre-push] running mutation gate (source changes or new branch)"
-  node scripts/mutation-gate.mjs
+  sh scripts/gate-lock.sh pool node scripts/mutation-gate.mjs
 else
   echo "[pre-push] mutation gate skipped (no mutable source changes in this push)"
 fi
@@ -98,3 +114,7 @@ echo "=== Security review log (commits being pushed) ==="
 node scripts/show-review-log.mjs
 echo "==================================================="
 echo "Inspect above. Ctrl+C to abort if anything looks wrong."
+
+if [ "$tested_as_pushed" -eq 1 ] && at_pushed_commit; then
+  echo "$PUSH_LOCAL_SHA" >"$gate_passed" || true
+fi

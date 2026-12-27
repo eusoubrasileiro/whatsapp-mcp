@@ -28,6 +28,8 @@
       "Write(scripts/mutation-gate.mjs)",
       "Edit(scripts/heavy-lock.sh)",
       "Write(scripts/heavy-lock.sh)",
+      "Edit(scripts/gate-lock.sh)",
+      "Write(scripts/gate-lock.sh)",
       "Edit(knip.json)",
       "Write(knip.json)",
       "Edit(.gitignore)",

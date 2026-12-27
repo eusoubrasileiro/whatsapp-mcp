@@ -115,10 +115,12 @@ before it stops what it started can still leave containers behind:
 
 | Hook | Runs |
 |---|---|
-| `pre-commit` | `lint-staged` (biome fix) → `tsc --noEmit` → `pnpm test:coverage` → `pnpm quality-gate` |
+| `pre-commit` | `lint-staged` (biome fix) → `tsc --noEmit` → only the test files staged in the commit |
 | `commit-msg` | commitlint (Conventional Commits; `bug:` / `hotfix:` also accepted), then rejects a `Ratified-by:` line git does not parse as a trailer |
-| `post-commit` | prints the quality-gate delta (never blocks) |
-| `pre-push` | tsc → `test:harness` → lint → `test:coverage` → e2e (path-triggered) → `quality-gate` → mutation gate (path-triggered) → `scripts/security-review.mjs` (LLM reviewer via the Claude CLI, fail-closed — without an authenticated `claude` on PATH the push is refused; outside contributors can open a PR instead) |
+| `pre-push` | tsc → `test:harness` → lint → `test:coverage` → e2e (path-triggered) → `quality-gate` → mutation gate (path-triggered) → `scripts/security-review.mjs` (LLM reviewer via the Claude CLI, fail-closed — without an authenticated `claude` on PATH the push is refused; outside contributors can open a PR instead). A commit that already passed every check is sent again without them |
+
+On the owner's workstation each heavy step waits for its own turn in a shared queue
+(`scripts/gate-lock.sh`); elsewhere the steps just run.
 
 The **mutation gate** (`scripts/mutation-gate.mjs`) breaks one character of `src/` on the
 lines a push changed and runs the suite: any mutant no test notices blocks the push. The

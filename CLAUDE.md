@@ -30,8 +30,9 @@ runs directly via `--experimental-strip-types`, there is no build step.
 | `pnpm test:harness` | `node --test` for `scripts/lib/*.test.mjs` |
 | `pnpm quality-gate` | Metrics ratchet vs `quality-baseline.json` (fails on regression) |
 
-Husky hooks run tsc + tests + quality gate on every commit, and the full set plus an LLM
-security review on push. Never `--no-verify`. Details: [`docs/development.md`](./docs/development.md).
+Husky hooks run tsc, Biome and the staged test files on every commit; the full suite, the quality
+gate, e2e and an LLM security review run on push. This repository is public and keeps the
+`Ratified-by:` trailer by the owner's decision: do not port the company's code-owner rule here. Never `--no-verify`. Details: [`docs/development.md`](./docs/development.md).
 
 ## Architecture
 

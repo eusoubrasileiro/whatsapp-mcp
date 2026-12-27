@@ -37,7 +37,7 @@ it doesn't cover something, stop and report rather than guessing.
    harness itself, every `*.md`) is a hard stop — do not edit those unattended.
    The LLM reviewer rejects such edits on push.
 
-6. **Gates before commit** (these are also the pre-commit hook):
+6. **Gates before the push** (a commit runs only tsc, biome and its own staged tests):
    ```bash
    pnpm exec tsc --noEmit
    pnpm test          # must be green
