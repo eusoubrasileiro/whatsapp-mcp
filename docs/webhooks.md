@@ -40,7 +40,7 @@ agent by messaging your **own** WhatsApp (a self-chat) — your messages are `is
 canonicalized for LID↔PN) that may wake it. For matched `audio`/`ptt` messages the
 voice note is transcribed **once** (reusing the existing Whisper path) and inlined as
 `transcript` when the subscription has `transcribe: true`. Other media carry a typed
-indicator; the consumer can call `download_media` on demand.
+indicator; `download_media` returns the file, which the server saves as it arrives.
 
 **Auth (per subscription).** `hmac` (default): each POST carries
 `X-Webhook-Signature: sha256=<hmac(`​`timestamp.body`​`)>` + `X-Webhook-Timestamp`; the

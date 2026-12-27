@@ -32,6 +32,10 @@ export const messages = sqliteTable(
     quotedId: text("quoted_id"),
     quotedSender: text("quoted_sender"),
     quotedText: text("quoted_text"), // excerpt
+    // Saving media on arrival (src/media-autosave.ts); empty until a try fails
+    mediaSaveAttempts: integer("media_save_attempts"),
+    mediaSaveNextAt: text("media_save_next_at"), // ISO string; not before this time
+    mediaSaveEnded: text("media_save_ended"), // 'gone' (WhatsApp removed the file) | 'failed'
   },
   (table) => {
     return [primaryKey({ columns: [table.id, table.chatJid] })];

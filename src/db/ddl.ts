@@ -138,6 +138,9 @@ export function applySchemaDdl(sqlite: Database.Database): void {
     ["quoted_id", "TEXT"],
     ["quoted_sender", "TEXT"],
     ["quoted_text", "TEXT"],
+    ["media_save_attempts", "INTEGER"],
+    ["media_save_next_at", "TEXT"],
+    ["media_save_ended", "TEXT"],
   ] as const;
   for (const [col, type] of addedColumns) {
     try {

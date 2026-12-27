@@ -5,7 +5,7 @@ import {
   downloadMedia as baileysDownloadMedia,
   type ConnectionState,
   type DownloadMediaParams,
-  type MediaType,
+  type MediaRefreshAdapter,
   makeLidResolver,
   mimetypeToExtension,
   normalizeJid,
@@ -33,6 +33,7 @@ import {
 import { applyMessageEdit } from "./db/message-edits.ts";
 import { readNonNegativeNumber } from "./env-config.ts";
 import { emitInbound } from "./inbound-bus.ts";
+import { type FetchableMedia, fetchMedia, type MediaDownloadRequest } from "./media-fetch.ts";
 import { assertMimeForType, resolveMediaInput } from "./media-input.ts";
 import { readMessageEdit } from "./message-edit.ts";
 import { createNtfy, resolveNtfyConfig } from "./ntfy.ts";
@@ -465,42 +466,21 @@ export async function sendWhatsAppMedia(
   return;
 }
 
-/** Minimal media fields needed to fetch + transcribe a voice note. Satisfied by
- * both baileys `ParsedMessage` and a DB `Message` row (same snake_case shape). */
-export interface TranscribableMessage {
-  id: string;
-  chat_jid: string;
-  media_key?: string | null;
-  direct_path?: string | null;
-  media_url?: string | null;
-  media_type?: string | null;
-  mimetype?: string | null;
-  is_from_me: boolean;
-}
-
 /**
  * Download an inbound voice note and return its Whisper transcript, or `null`
  * when the message has no downloadable audio or transcription fails. Composes
  * the existing download → ffmpeg → Whisper path. Never throws — a transcription
- * failure must not break webhook delivery or the follow_chat stream.
+ * failure must not break webhook delivery or the follow_chat stream. With a media
+ * store, the voice note is kept there too; a store failure does not lose the text.
  */
 export async function transcribeMediaMessage(
-  msg: TranscribableMessage,
+  msg: FetchableMedia,
   logger: P.Logger,
 ): Promise<string | null> {
   if (!msg.media_key || !msg.direct_path || !msg.media_type) return null;
   try {
-    const { buffer } = await downloadMedia({
-      logger,
-      mediaKey: msg.media_key,
-      directPath: msg.direct_path,
-      mediaUrl: msg.media_url ?? null,
-      mediaType: msg.media_type as MediaType,
-      mimetype: msg.mimetype ?? null,
-      chatJid: msg.chat_jid,
-      messageId: msg.id,
-      fromMe: msg.is_from_me,
-    });
+    const store = process.env.S3_ENABLED === "true";
+    const { buffer } = await fetchMedia(msg, { download: downloadMedia, logger, store });
     const flac = await toFlacMono16k(buffer);
     const { text } = await transcribeAudio({ buffer: flac, filename: `${msg.id}.flac`, logger });
     return text;
@@ -510,20 +490,15 @@ export async function transcribeMediaMessage(
   }
 }
 
-type DownloadMediaWrapperParams = {
-  logger: P.Logger;
-  mediaKey: string;
-  directPath: string;
-  mediaUrl: string | null;
-  mediaType: MediaType;
-  mimetype: string | null;
-  chatJid: string;
-  messageId: string;
-  fromMe: boolean;
+/** Reports the failed download as it is, instead of asking the phone for a new copy. */
+const neverAskPhone: MediaRefreshAdapter = {
+  refreshAndRetry: async (_message, { originalError }) => {
+    throw originalError;
+  },
 };
 
 export async function downloadMedia(
-  params: DownloadMediaWrapperParams,
+  params: MediaDownloadRequest,
 ): Promise<{ buffer: Buffer; mimetype: string; ext: string }> {
   const {
     logger,
@@ -535,6 +510,7 @@ export async function downloadMedia(
     chatJid,
     messageId,
     fromMe,
+    askPhone = true,
   } = params;
 
   return downloadLimit(async () => {
@@ -555,7 +531,12 @@ export async function downloadMedia(
       fromMe,
     };
 
-    const buffer = await baileysDownloadMedia(sock, downloadParams, logger);
+    const buffer = await baileysDownloadMedia(
+      sock,
+      downloadParams,
+      logger,
+      askPhone ? undefined : neverAskPhone,
+    );
     const resolvedMimetype = mimetype ?? "application/octet-stream";
     const ext = (mimetype && mimetypeToExtension[mimetype]) || "bin";
 

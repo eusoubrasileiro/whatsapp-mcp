@@ -8,18 +8,14 @@
  *  - reuse the same logic from future transports (REST, CLI, …)
  */
 
-import type { MediaType, WhatsAppSocket } from "@amiticia/baileys-client";
+import type { WhatsAppSocket } from "@amiticia/baileys-client";
 import { audioContent, imageContent } from "fastmcp";
 import type { Logger } from "pino";
 
-import {
-  getContactName,
-  getLatestMessage,
-  getMessageById,
-  updateMessageMediaObjectKey,
-} from "./database.ts";
+import { getContactName, getLatestMessage, getMessageById } from "./database.ts";
 import { describeImage } from "./describe/vision.ts";
-import { publicUrlFor, putMedia } from "./storage.ts";
+import { fetchMedia } from "./media-fetch.ts";
+import { publicUrlFor } from "./storage.ts";
 import { toFlacMono16k } from "./transcribe/preprocess.ts";
 import { transcribeAudio } from "./transcribe/whisper.ts";
 import { downloadMedia, socketState } from "./whatsapp.ts";
@@ -133,28 +129,15 @@ export async function executeDownloadMedia(waLogger: Logger, params: DownloadMed
       return { content: [linkBlock, textBlock] };
     }
   } else {
-    const downloaded = await downloadMedia({
+    const fetched = await fetchMedia(message, {
+      download: downloadMedia,
       logger: waLogger,
-      mediaKey: message.media_key,
-      directPath: message.direct_path,
-      mediaUrl: message.media_url ?? null,
-      mediaType: message.media_type as MediaType,
-      mimetype: message.mimetype ?? null,
-      chatJid: chat_jid,
-      messageId: message_id,
-      fromMe: Boolean(message.is_from_me),
+      store: true,
     });
-    buffer = downloaded.buffer;
-    ext = downloaded.ext;
-    const stored = await putMedia({
-      chatJid: chat_jid,
-      messageId: message_id,
-      ext,
-      mimetype,
-      buffer,
-    });
-    url = stored.url;
-    updateMessageMediaObjectKey(message_id, chat_jid, stored.key);
+    if (!fetched.stored) throw fetched.storeError;
+    buffer = fetched.buffer;
+    ext = fetched.ext;
+    url = fetched.stored.url;
     cached = false;
   }
 

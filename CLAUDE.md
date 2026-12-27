@@ -71,6 +71,7 @@ src/
 ├── env-config.ts      env parsers — malformed value → default, never "guard disabled"
 ├── media-input.ts, sniffed-media.ts   send_file input resolution + magic-byte MIME sniffing
 ├── storage.ts         S3/RustFS media plane
+├── media-autosave.ts, media-fetch.ts   save media on arrival; the one shared download behind it, download_media and transcription
 ├── store-copy.ts, store-copy-cli.ts   operator tool: one number's objects from one store to another; imports only `minio` and `node:` modules
 ├── instance-identity.ts   which line this server is (INSTANCE_LABEL) — instructions, status, send results
 ├── qr-server.ts, upload-server.ts, http-router.ts   side HTTP servers (qr-server = the status port)

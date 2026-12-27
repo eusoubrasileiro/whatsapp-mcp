@@ -399,6 +399,8 @@ describe("the personal number moving from the single-instance layout: data stays
     "HUB_INSTANCE_SECRET",
     "INSTANCE_DESCRIPTION",
     "INSTANCE_LABEL",
+    "MEDIA_AUTOSAVE",
+    "MEDIA_AUTOSAVE_MAX_MB",
     "OAUTH_ISSUER_URL",
     "OAUTH_REDIRECT_URIS",
     "UPLOAD_PUBLIC_URL",
