@@ -16,7 +16,7 @@ You want your WhatsApp account — or several: a personal number and a company l
 - **Hub page behind a PIN** — one card per number with its connection state and the QR code to pair it; tap the ntfy push and scan from your phone browser
 - **ntfy push** on: first QR after disconnect, every 2min while still waiting, connection drop, reconnect after drop, and unexpected pairings
 - **Bad-pairing protection** — if the wrong phone scans a QR code, the app auto-logs out and purges credentials (`EXPECTED_WA_NUMBER`)
-- **23 MCP tools** — search contacts/messages, list chats, send text/media, react, delete, mark read, download media, plus reactive monitoring (cursor delta, long-poll, a `follow_chat` WebSocket stream) and webhook subscriptions for real-time inbound push (see table below)
+- **24 MCP tools** — search contacts/messages, list chats, send text/media, react, delete, mark read, download media, plus reactive monitoring (cursor delta, long-poll, a `follow_chat` WebSocket stream) and webhook subscriptions for real-time inbound push (see table below)
 - **Persistent SQLite** (chats/messages/contacts) and Baileys multi-file auth stored in a Docker volume
 
 ## Architecture
@@ -97,7 +97,7 @@ See [`examples/`](./examples/) for a raw HTTPS JSON-RPC transcript (curl), a Pyt
 
 ## MCP tools
 
-The server exposes 23 tools. Full reference: [`docs/tools.md`](./docs/tools.md).
+The server exposes 24 tools. Full reference: [`docs/tools.md`](./docs/tools.md).
 
 | Category | Tools |
 |----------|-------|
@@ -105,7 +105,7 @@ The server exposes 23 tools. Full reference: [`docs/tools.md`](./docs/tools.md).
 | Contacts | `search_contacts`, `list_contacts` |
 | Messages | `list_messages`, `get_messages_today`, `search_messages`, `get_message_context` |
 | Reactive monitoring | `get_new_messages` (cursor delta), `wait_for_messages` (bounded long-poll for a reply expected within minutes), `follow_chat` (WebSocket presence stream — woken per inbound message while doing other work; see [`docs/agent-presence-stream-recipe.md`](./docs/agent-presence-stream-recipe.md)) |
-| Chats | `list_chats`, `get_chat` |
+| Chats | `list_chats`, `get_chat`, `list_unanswered` (who is waiting for a reply) |
 | Groups | `get_group_info` |
 | Sending | `send_message`, `send_file` |
 | Actions | `react_to_message`, `delete_message`, `mark_chat_read` |

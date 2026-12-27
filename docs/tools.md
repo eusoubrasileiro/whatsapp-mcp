@@ -1,6 +1,6 @@
 # MCP tools reference
 
-The server registers 23 tools (`src/mcp/tools/*.ts`, wired in `src/mcp.ts`). Tool bodies are
+The server registers 24 tools (`src/mcp/tools/*.ts`, wired in `src/mcp.ts`). Tool bodies are
 thin: the testable use cases live in `src/actions.ts` and the modules they call.
 
 ### Connection / Auth
@@ -42,6 +42,7 @@ Without a label none of the three appears and every output is as before.
 |------|-------------|
 | `list_chats` | List chats with filtering/sorting |
 | `get_chat` | Get detailed chat information |
+| `list_unanswered` | Chats where the other person wrote last: how many messages wait, since when, and the last one. People only (`include_groups: true` adds groups; news channels and status posts never), last message within `days` (default 14). A chat where only short closings wait ("ok", "obrigado", 👍) is left out unless `include_closings: true`; a question followed by "obrigado" still counts as waiting. Reactions are not stored, so a chat answered only with a reaction still shows. |
 
 ### Groups
 | Tool | Description |

@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-WhatsApp as an MCP server (FastMCP, 23 tools) on top of Baileys. Production shape: one public
+WhatsApp as an MCP server (FastMCP, 24 tools) on top of Baileys. Production shape: one public
 hostname behind Traefik and **one long-lived Docker container per WhatsApp number** — MCP at
 `https://wa.example.com/<label>/mcp` (Bearer auth, one token per number), with its own
 S3-compatible RustFS container for media — plus a small hub container at
