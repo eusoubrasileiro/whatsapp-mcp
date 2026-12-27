@@ -91,6 +91,16 @@ export class TranscribeError extends Error {
   }
 }
 
+/** The service heard the audio and found no words in it: trying again gives the same answer. */
+export class NoSpeechError extends TranscribeError {
+  readonly model: string;
+  constructor(model: string) {
+    super("No speech in this voice note (empty transcript).");
+    this.name = "NoSpeechError";
+    this.model = model;
+  }
+}
+
 function resolveProvider(): AudioProvider {
   const raw = process.env.AUDIO_PROVIDER?.trim().toLowerCase();
   if (!raw) return "openrouter";
@@ -183,6 +193,8 @@ export async function transcribeAudio(opts: TranscribeOptions): Promise<Transcri
   }
 
   const { text, duration_s } = readTranscript(body);
+  // A body that is empty altogether is a fault of the service, not silence.
+  if (!text && body) throw new NoSpeechError(model);
   if (!text) {
     // Returning "" would let an agent answer confidently about audio nobody heard.
     throw new TranscribeError(`${provider} Whisper returned an empty transcript.`);

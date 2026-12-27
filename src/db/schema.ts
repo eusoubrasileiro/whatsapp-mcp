@@ -1,4 +1,4 @@
-import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const chats = sqliteTable("chats", {
   jid: text("jid").primaryKey(),
@@ -36,6 +36,10 @@ export const messages = sqliteTable(
     mediaSaveAttempts: integer("media_save_attempts"),
     mediaSaveNextAt: text("media_save_next_at"), // ISO string; not before this time
     mediaSaveEnded: text("media_save_ended"), // 'gone' (WhatsApp removed the file) | 'failed'
+    // Transcript of a voice note or description of an image; "" = a voice note without speech
+    mediaText: text("media_text"),
+    mediaTextModel: text("media_text_model"),
+    mediaTextSeconds: real("media_text_seconds"), // length of the voice note
   },
   (table) => {
     return [primaryKey({ columns: [table.id, table.chatJid] })];

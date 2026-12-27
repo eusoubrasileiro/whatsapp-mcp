@@ -13,11 +13,9 @@ import { audioContent, imageContent } from "fastmcp";
 import type { Logger } from "pino";
 
 import { getContactName, getLatestMessage, getMessageById } from "./database.ts";
-import { describeImage } from "./describe/vision.ts";
 import { fetchMedia } from "./media-fetch.ts";
+import { describeOnce, transcribeOnce } from "./media-text.ts";
 import { publicUrlFor } from "./storage.ts";
-import { toFlacMono16k } from "./transcribe/preprocess.ts";
-import { transcribeAudio } from "./transcribe/whisper.ts";
 import { downloadMedia, socketState } from "./whatsapp.ts";
 import { renderImageDescription, renderTranscription } from "./xml.ts";
 
@@ -92,7 +90,7 @@ export async function executeDownloadMedia(waLogger: Logger, params: DownloadMed
   const shouldDescribe = isImage && (describe ?? false);
 
   // Fetch bytes — from S3 cache if available, else re-download from WhatsApp.
-  let buffer: Buffer;
+  let bytes: () => Promise<Buffer>;
   let ext: string;
   let url: string;
   let cached: boolean;
@@ -104,7 +102,8 @@ export async function executeDownloadMedia(waLogger: Logger, params: DownloadMed
     cached = true;
     // Only fetch bytes when needed for an LLM call. Otherwise just return the cached link.
     if (shouldTranscribe || shouldDescribe) {
-      buffer = await fetchObjectBytes(message.media_object_key);
+      const key = message.media_object_key;
+      bytes = () => fetchObjectBytes(key);
     } else {
       const linkBlock = {
         type: "resource_link" as const,
@@ -135,7 +134,7 @@ export async function executeDownloadMedia(waLogger: Logger, params: DownloadMed
       store: true,
     });
     if (!fetched.stored) throw fetched.storeError;
-    buffer = fetched.buffer;
+    bytes = async () => fetched.buffer;
     ext = fetched.ext;
     url = fetched.stored.url;
     cached = false;
@@ -162,12 +161,7 @@ export async function executeDownloadMedia(waLogger: Logger, params: DownloadMed
 
   // Audio + transcribe → return XML transcription instead of audio bytes.
   if (shouldTranscribe) {
-    const flac = await toFlacMono16k(buffer);
-    const result = await transcribeAudio({
-      buffer: flac,
-      filename: `${message_id}.flac`,
-      logger: waLogger,
-    });
+    const result = await transcribeOnce(message, bytes, waLogger);
     const xml = renderTranscription({
       message_id,
       chat_jid,
@@ -182,7 +176,7 @@ export async function executeDownloadMedia(waLogger: Logger, params: DownloadMed
 
   // Image + describe → return XML description instead of inline image.
   if (shouldDescribe) {
-    const result = await describeImage({ buffer, mimetype, logger: waLogger });
+    const result = await describeOnce(message, { bytes, mimetype }, waLogger);
     const xml = renderImageDescription({
       message_id,
       chat_jid,
@@ -195,12 +189,12 @@ export async function executeDownloadMedia(waLogger: Logger, params: DownloadMed
   }
 
   if (mimetype.startsWith("image/") && fileLength < MEDIA_INLINE_MAX_BYTES) {
-    const img = await imageContent({ buffer });
+    const img = await imageContent({ buffer: await bytes() });
     return { content: [img, resLink, textBlock] };
   }
 
   if (mimetype.startsWith("audio/") && fileLength < MEDIA_INLINE_MAX_BYTES) {
-    const aud = await audioContent({ buffer });
+    const aud = await audioContent({ buffer: await bytes() });
     return { content: [aud, resLink, textBlock] };
   }
 
