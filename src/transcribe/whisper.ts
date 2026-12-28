@@ -80,10 +80,16 @@ export interface TranscribeOptions {
   filename?: string;
   language?: string;
   logger?: Logger;
+  /** Give the request up after this long. */
+  timeoutMs?: number;
 }
 
 export class TranscribeError extends Error {
   override cause?: unknown;
+  /** The HTTP status of the refusal; 413 also for audio too large to be sent. */
+  status?: number;
+  /** How long the service asked us to wait. */
+  retryAfterMs?: number;
   constructor(message: string, cause?: unknown) {
     super(message);
     this.name = "TranscribeError";
@@ -94,20 +100,38 @@ export class TranscribeError extends Error {
 /** The service heard the audio and found no words in it: trying again gives the same answer. */
 export class NoSpeechError extends TranscribeError {
   readonly model: string;
-  constructor(model: string) {
+  readonly duration_s?: number;
+  constructor(model: string, duration_s?: number) {
     super("No speech in this voice note (empty transcript).");
     this.name = "NoSpeechError";
     this.model = model;
+    this.duration_s = duration_s;
   }
 }
 
-function resolveProvider(): AudioProvider {
-  const raw = process.env.AUDIO_PROVIDER?.trim().toLowerCase();
+function resolveProvider(env: Record<string, string | undefined> = process.env): AudioProvider {
+  const raw = env.AUDIO_PROVIDER?.trim().toLowerCase();
   if (!raw) return "openrouter";
   if (raw in AUDIO_ROUTES) return raw as AudioProvider;
   throw new TranscribeError(
     `AUDIO_PROVIDER="${raw}" is not a known route (${Object.keys(AUDIO_ROUTES).join(", ")}).`,
   );
+}
+
+/** The name of the setting the configured route reads its key from, and whether it has one. */
+export function audioKeySetting(env: Record<string, string | undefined> = process.env): {
+  name: string;
+  present: boolean;
+} {
+  const { keyName } = AUDIO_ROUTES[resolveProvider(env)];
+  return { name: keyName, present: Boolean(env[keyName]) };
+}
+
+/** `Retry-After` is either seconds or a date. */
+function readRetryAfterMs(raw: string | null | undefined): number | undefined {
+  if (!raw) return undefined;
+  const ms = /^\d+$/.test(raw.trim()) ? Number(raw) * 1000 : Date.parse(raw) - Date.now();
+  return ms > 0 ? ms : undefined;
 }
 
 /**
@@ -148,9 +172,11 @@ export async function transcribeAudio(opts: TranscribeOptions): Promise<Transcri
   const { buffer, filename = "audio.flac", language = "pt", logger } = opts;
 
   if (buffer.length > TWENTY_FOUR_MB) {
-    throw new TranscribeError(
+    const tooLarge = new TranscribeError(
       `Preprocessed audio is ${(buffer.length / 1024 / 1024).toFixed(1)} MB — exceeds 24 MB safe ceiling. Chunking not yet implemented; split the source audio before retrying.`,
     );
+    tooLarge.status = 413;
+    throw tooLarge;
   }
 
   const provider = resolveProvider();
@@ -182,6 +208,7 @@ export async function transcribeAudio(opts: TranscribeOptions): Promise<Transcri
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}` },
       body: form,
+      signal: opts.timeoutMs ? AbortSignal.timeout(opts.timeoutMs) : undefined,
     });
   } catch (err) {
     throw new TranscribeError(`${provider} Whisper request failed: ${(err as Error).message}`, err);
@@ -189,12 +216,17 @@ export async function transcribeAudio(opts: TranscribeOptions): Promise<Transcri
 
   const body = (await res.text()).trim();
   if (!res.ok) {
-    throw new TranscribeError(`${provider} Whisper request failed: HTTP ${res.status} — ${body}`);
+    const refused = new TranscribeError(
+      `${provider} Whisper request failed: HTTP ${res.status} — ${body}`,
+    );
+    refused.status = res.status;
+    refused.retryAfterMs = readRetryAfterMs(res.headers?.get("retry-after"));
+    throw refused;
   }
 
   const { text, duration_s } = readTranscript(body);
   // A body that is empty altogether is a fault of the service, not silence.
-  if (!text && body) throw new NoSpeechError(model);
+  if (!text && body) throw new NoSpeechError(model, duration_s);
   if (!text) {
     // Returning "" would let an agent answer confidently about audio nobody heard.
     throw new TranscribeError(`${provider} Whisper returned an empty transcript.`);
