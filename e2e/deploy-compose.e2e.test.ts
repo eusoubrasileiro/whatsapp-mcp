@@ -263,12 +263,12 @@ describe("a number's compose project: the app and its own store", () => {
     });
   });
 
-  it("caps the store at 150 MiB, publishes no port of it, and sets no swap limit", () => {
+  it("caps the store at 512 MiB, publishes no port of it, and sets no swap limit", () => {
     const cfg = store(instanceEnv("empresa"));
 
-    expect(cfg.mem_limit).toBe("157286400");
-    expect(cfg.mem_limit).toBe(String(150 * 1024 * 1024));
-    // No memswap_limit: Docker then lets a burst spill into swap instead of killing the store.
+    expect(cfg.mem_limit).toBe("536870912");
+    expect(cfg.mem_limit).toBe(String(512 * 1024 * 1024));
+    // No memswap_limit: the ceiling alone must hold a burst, since a host may have no swap.
     expect(Object.keys(cfg)).not.toContain("memswap_limit");
     expect(cfg.ports).toBeUndefined();
   });
@@ -814,7 +814,7 @@ describe("the env templates", () => {
     expect(Object.keys(live)).not.toContain("STORE_MEM_LIMIT");
     expect(entries("instance.env.example")).toContainEqual({
       key: "STORE_MEM_LIMIT",
-      value: "150m",
+      value: "512m",
       commented: true,
     });
   });

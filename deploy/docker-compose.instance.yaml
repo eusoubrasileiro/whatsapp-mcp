@@ -60,7 +60,7 @@
 #   WATCHDOG_RESTART_AFTER_S  seconds the WhatsApp socket may stay down before the
 #                         process exits for `restart: unless-stopped` (default 600; 0 = off)
 #   WATCHDOG_MAX_RESTARTS self-restarts allowed per rolling 6 h (default 3; 0 = alert only)
-#   STORE_MEM_LIMIT       memory ceiling of this number's store (default 150m)
+#   STORE_MEM_LIMIT       memory ceiling of this number's store (default 512m)
 name: whatsapp-mcp-${INSTANCE:?set INSTANCE in this number's env file}
 
 services:
@@ -205,10 +205,9 @@ services:
     container_name: whatsapp-mcp-${INSTANCE}-minio
     restart: unless-stopped
     command: server /data --console-address ":9001"
-    # The ceiling. memswap_limit is left unset on purpose: Docker's default then lets a burst
-    # spill into swap, up to the size of the ceiling, instead of killing the store; that is
-    # what keeps 16 MiB uploads in parallel alive inside 150m.
-    mem_limit: ${STORE_MEM_LIMIT:-150m}
+    # The ceiling. A host may have no swap, so the ceiling itself must hold a burst of large
+    # files in parallel; it is a cap, not a reservation. memswap_limit is left unset.
+    mem_limit: ${STORE_MEM_LIMIT:-512m}
     environment:
       # Required, and this number's own: a number can never start a store on a blank pair.
       RUSTFS_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in this number's env file}
