@@ -291,16 +291,24 @@ describe("a number's compose project: the app and its own store", () => {
     ]);
   });
 
-  it("adds OAuth settings and keeps the per-line store configuration", () => {
+  it("adds OAuth and media autosave settings and keeps the per-line store configuration", () => {
     for (const env of [PESSOAL_ENV, instanceEnv("empresa")]) {
       const then = only(instance66(env), APP);
       const now = app(env);
       const was = then.environment ?? {};
       const is = now.environment ?? {};
 
-      const { OAUTH_ISSUER_URL, OAUTH_REDIRECT_URIS, ...existingSettings } = is;
+      const {
+        OAUTH_ISSUER_URL,
+        OAUTH_REDIRECT_URIS,
+        MEDIA_AUTOSAVE,
+        MEDIA_AUTOSAVE_MAX_MB,
+        ...existingSettings
+      } = is;
       expect(OAUTH_ISSUER_URL).toBe(`https://${HOST}/${env.INSTANCE}`);
       expect(OAUTH_REDIRECT_URIS).toBe("");
+      expect(MEDIA_AUTOSAVE).toBe("");
+      expect(MEDIA_AUTOSAVE_MAX_MB).toBe("");
       expect(Object.keys(existingSettings).sort()).toEqual(Object.keys(was).sort());
       expect(Object.keys(was).filter((key) => is[key] !== was[key])).toEqual(["S3_ENDPOINT"]);
       expect(is.S3_ENDPOINT).toBe(`whatsapp-mcp-${env.INSTANCE}-minio`);
