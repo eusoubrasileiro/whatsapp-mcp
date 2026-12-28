@@ -77,6 +77,9 @@ function reconcileMessageJids(parsed: ParsedMessage): void {
   recordJidPair(parsed.sender, parsed.sender_alt);
 }
 
+/** The chat of status posts (stories). Nothing from it is stored, logged or announced. */
+const STATUS_JID = "status@broadcast";
+
 const LID_BACKLOG_MERGED_KEY = "lid_backlog_merged";
 
 /**
@@ -255,7 +258,7 @@ async function doStartConnection(logger: P.Logger, attemptId: number): Promise<v
 
         logger.info(`Storing ${chats.length} chats from history sync.`);
         chats.forEach((chat) => {
-          if (!chat.id) return;
+          if (!chat.id || chat.id === STATUS_JID) return;
           storeChat({
             jid: chat.id,
             name: chat.name,
@@ -267,6 +270,7 @@ async function doStartConnection(logger: P.Logger, attemptId: number): Promise<v
 
         let storedCount = 0;
         messages.forEach((msg) => {
+          if (msg.key?.remoteJid === STATUS_JID) return;
           const parsed = parseMessage(msg);
           if (parsed) {
             reconcileMessageJids(parsed);
@@ -314,6 +318,7 @@ async function doStartConnection(logger: P.Logger, attemptId: number): Promise<v
 
       onMessageUpsert: async (messages, type) => {
         for (const msg of messages) {
+          if (msg.key?.remoteJid === STATUS_JID) continue;
           const parsed = parseMessage(msg);
           if (parsed) {
             reconcileMessageJids(parsed);
@@ -375,6 +380,7 @@ async function doStartConnection(logger: P.Logger, attemptId: number): Promise<v
 
       onChatsUpdate: async (chats) => {
         for (const chatUpdate of chats) {
+          if (chatUpdate.id === STATUS_JID) continue;
           storeChat({
             jid: chatUpdate.id!,
             name: chatUpdate.name,

@@ -182,7 +182,8 @@ export function getAliasGroup(jid: string): string[] {
  * LID row pointing at the LID, so a lookup by either resolves to canonical.
  */
 export function recordJidMapping(pnJid: string, lidJid: string): void {
-  if (!pnJid || !lidJid || pnJid === lidJid) return;
+  // People only: a status, list, group or channel address is never a contact's alias.
+  if (!/@(s\.whatsapp\.net|hosted)$/.test(pnJid) || !/@(hosted\.)?lid$/.test(lidJid)) return;
   const now = new Date().toISOString();
   try {
     const db = getDb();
