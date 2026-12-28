@@ -1,4 +1,9 @@
 import { statfs } from "node:fs/promises";
+import {
+  type AudioAutotranscribe,
+  createAudioAutotranscribe,
+  readAudioAutotranscribeEnv,
+} from "./audio-autotranscribe.ts";
 import { resolvePublicQrUrl } from "./connection-notifier.ts";
 import { ConnectionWatchdog, readWatchdogEnv } from "./connection-watchdog.ts";
 import { closeDatabase } from "./database.ts";
@@ -28,6 +33,7 @@ function exitForRestart(code: number): never {
 
 let watchdog: ConnectionWatchdog | null = null;
 let autosave: MediaAutosave | null = null;
+let autotranscribe: AudioAutotranscribe | null = null;
 
 async function main() {
   mcpLogger.info("Starting WhatsApp MCP Server...");
@@ -70,6 +76,15 @@ async function main() {
     autosave.start();
   }
 
+  const transcription = readAudioAutotranscribeEnv(process.env);
+  if (transcription.enabled) {
+    autotranscribe = createAudioAutotranscribe({
+      logger: waLogger,
+      maxHours: transcription.maxHours,
+    });
+    autotranscribe.start();
+  }
+
   // Start WhatsApp connection in background (non-blocking)
   // MCP tools already handle socketState.socket being null gracefully
   mcpLogger.info("Attempting to connect to WhatsApp...");
@@ -85,6 +100,7 @@ async function shutdown(signal: string) {
 
   watchdog?.stop();
   autosave?.stop();
+  autotranscribe?.stop();
 
   closeDatabase();
 
