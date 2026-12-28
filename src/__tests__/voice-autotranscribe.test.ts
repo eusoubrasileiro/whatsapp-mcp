@@ -76,7 +76,7 @@ function receive(id: string, over: Record<string, unknown> = {}, bytes = wav()) 
 const text = (id: string, chat = CHAT) => getMessageById(id, chat)?.media_text?.text ?? null;
 
 function queue(over: Partial<Parameters<typeof createAudioAutotranscribe>[0]> = {}) {
-  return createAudioAutotranscribe({ logger, maxHours: 60, now: () => clock, ...over });
+  return createAudioAutotranscribe({ logger, maxHours: 40, now: () => clock, ...over });
 }
 
 beforeEach(() => {
@@ -332,7 +332,7 @@ describe("audios from people get their text by themselves", () => {
 
   it("is off when set to off or when there is no key", () => {
     const base = { S3_ENABLED: "true", OPENROUTER_API_KEY: "k" };
-    expect(readAudioAutotranscribeEnv(base)).toEqual({ enabled: true, maxHours: 60 });
+    expect(readAudioAutotranscribeEnv(base)).toEqual({ enabled: true, maxHours: 40 });
     expect(readAudioAutotranscribeEnv({ ...base, AUDIO_AUTOTRANSCRIBE: "OFF" }).enabled).toBe(
       false,
     );
@@ -350,10 +350,10 @@ describe("audios from people get their text by themselves", () => {
     for (const [raw, hours] of [
       ["10", 10],
       ["0", 0],
-      ["banana", 60],
-      ["-1", 60],
-      ["", 60],
-      ["Infinity", 60],
+      ["banana", 40],
+      ["-1", 40],
+      ["", 40],
+      ["Infinity", 40],
     ] as const) {
       expect(readAudioAutotranscribeEnv({ AUDIO_AUTOTRANSCRIBE_MAX_HOURS: raw }).maxHours).toBe(
         hours,

@@ -35,7 +35,7 @@ const MAX_PAUSE_MS = HOUR;
 const STORE_TIMEOUT_MS = 30_000;
 const REQUEST_TIMEOUT_MS = 120_000;
 const TICK_MS = 30_000;
-const DEFAULT_MAX_HOURS = 60;
+const DEFAULT_MAX_HOURS = 40;
 /** The refusals that are about the audio itself; every other one is about the service. */
 const BAD_AUDIO_STATUS = new Set([400, 415, 422]);
 /** Roughly WhatsApp's Opus, for the case where nobody can say how long an audio is. */

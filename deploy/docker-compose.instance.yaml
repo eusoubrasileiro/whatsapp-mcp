@@ -62,7 +62,7 @@
 #   AUDIO_AUTOTRANSCRIBE  off = transcribe only on request (default on: every audio in a chat
 #                         with a person, never a group's)
 #   AUDIO_AUTOTRANSCRIBE_MAX_HOURS  hours of audio transcribed that way per calendar month
-#                         (default 60). The owner's limit is for all numbers together: lower
+#                         (default 40). The owner's limit is for all numbers together: lower
 #                         it when a fourth number is added.
 #   VISION_MODEL          OpenRouter model id for describe=true (default openai/gpt-6-luna)
 #   WATCHDOG_RESTART_AFTER_S  seconds the WhatsApp socket may stay down before the
@@ -135,7 +135,7 @@ services:
       MEDIA_AUTOSAVE: ${MEDIA_AUTOSAVE:-}
       MEDIA_AUTOSAVE_MAX_MB: ${MEDIA_AUTOSAVE_MAX_MB:-}
       # ── Audio transcription + image description ──
-      # Audios from people are transcribed as they arrive. Empty means on, up to 60 h a month.
+      # Audios from people are transcribed as they arrive. Empty means on, up to 40 h a month.
       AUDIO_AUTOTRANSCRIBE: ${AUDIO_AUTOTRANSCRIBE:-}
       AUDIO_AUTOTRANSCRIBE_MAX_HOURS: ${AUDIO_AUTOTRANSCRIBE_MAX_HOURS:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
