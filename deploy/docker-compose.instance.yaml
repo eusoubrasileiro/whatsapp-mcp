@@ -52,12 +52,18 @@
 #   SEND_COLD_OVERRIDE    anti-ban policy for this number: deny (default) | allow
 #   SEND_COLD_ALLOWED_JIDS  numbers you own that may always be messaged (comma list)
 #   NTFY_TOKEN            only if the ntfy topic is protected
-#   OPENROUTER_API_KEY    enables download_media transcribe=true (Whisper Large v3)
-#                         and describe=true (vision model, see VISION_MODEL)
+#   OPENROUTER_API_KEY    enables transcription (Whisper Large v3): of people's audios as they
+#                         arrive and by download_media, and download_media describe=true
+#                         (vision model, see VISION_MODEL)
 #   AUDIO_PROVIDER        transcription route: openrouter (default) | groq | openai.
 #                         Rollback lanes only — set this, never rely on key presence.
 #   MEDIA_AUTOSAVE        off = keep media only when download_media asks (default on)
 #   MEDIA_AUTOSAVE_MAX_MB largest file saved on arrival, in MiB (default 16)
+#   AUDIO_AUTOTRANSCRIBE  off = transcribe only on request (default on: every audio in a chat
+#                         with a person, never a group's)
+#   AUDIO_AUTOTRANSCRIBE_MAX_HOURS  hours of audio transcribed that way per calendar month
+#                         (default 40). The owner's limit is for all numbers together: lower
+#                         it when a fourth number is added.
 #   VISION_MODEL          OpenRouter model id for describe=true (default openai/gpt-6-luna)
 #   WATCHDOG_RESTART_AFTER_S  seconds the WhatsApp socket may stay down before the
 #                         process exits for `restart: unless-stopped` (default 600; 0 = off)
@@ -128,7 +134,10 @@ services:
       # Media is saved as it arrives. Empty means on, up to 16 MiB per file.
       MEDIA_AUTOSAVE: ${MEDIA_AUTOSAVE:-}
       MEDIA_AUTOSAVE_MAX_MB: ${MEDIA_AUTOSAVE_MAX_MB:-}
-      # ── Audio transcription + image description (download_media flags) ──
+      # ── Audio transcription + image description ──
+      # Audios from people are transcribed as they arrive. Empty means on, up to 40 h a month.
+      AUDIO_AUTOTRANSCRIBE: ${AUDIO_AUTOTRANSCRIBE:-}
+      AUDIO_AUTOTRANSCRIBE_MAX_HOURS: ${AUDIO_AUTOTRANSCRIBE_MAX_HOURS:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       AUDIO_PROVIDER: ${AUDIO_PROVIDER:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}      # only read when AUDIO_PROVIDER=groq

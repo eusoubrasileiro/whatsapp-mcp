@@ -162,7 +162,7 @@ Full table: [`docs/configuration.md`](./docs/configuration.md). Highlights:
 | `EXPECTED_WA_NUMBER` | Number allowed to pair; wrong scan → auto-logout + purge (set it for every number, in the form WhatsApp itself uses for it) |
 | `HUB_PIN` | Opens the hub page (hub only; the other `HUB_*` variables are in the full table) |
 | `WHATSAPP_MCP_DATA_DIR` | Base dir for `auth_info/`, `data/`, and logs (defaults to `.`, Docker uses `/data`) |
-| `OPENROUTER_API_KEY` | Powers `download_media` audio transcription (Whisper) and image description (vision model) |
+| `OPENROUTER_API_KEY` | Powers audio transcription (Whisper) and `download_media`'s image description (vision model) |
 | `AUDIO_PROVIDER` | Transcription route: `openrouter` (default) \| `groq` \| `openai`. Rollback lanes only — the route is chosen by this var, never by which key happens to be set |
 | `VISION_MODEL` | OpenRouter model for image description (default `openai/gpt-6-luna`) |
 
@@ -171,7 +171,7 @@ Full table: [`docs/configuration.md`](./docs/configuration.md). Highlights:
 - **Credentials**: `WHATSAPP_MCP_DATA_DIR/auth_info/` (Baileys multi-file auth state)
 - **Messages / chats / contacts**: `WHATSAPP_MCP_DATA_DIR/data/whatsapp.db` (SQLite via Drizzle + `better-sqlite3`)
 - **Media**: each number has its own RustFS container, with its own credentials, served behind Traefik at `https://wa.example.com/<label>/media/<key>`; a link works only under the label of the number that produced it. The `download_media` tool returns an MCP `resource_link` pointing at that URL (publicly fetchable, no Bearer needed) plus inline `imageContent`/`audioContent` on the first call. Cache hits return the URL only.
-- **Audio → text**: by default, `download_media` on an audio/ptt message transcribes via OpenRouter Whisper (`openai/whisper-large-v3`) after preprocessing to 16 kHz mono FLAC. The response is wrapped in an `<transcription>` XML block. Pass `transcribe: false` to get raw audio bytes instead. Requires `OPENROUTER_API_KEY`. Groq and OpenAI remain as rollback routes via `AUDIO_PROVIDER` (each needs its own key).
+- **Audio → text**: every audio in a chat with a person is transcribed once it is saved, so search finds it (needs the media store; up to `AUDIO_AUTOTRANSCRIBE_MAX_HOURS` a month, `AUDIO_AUTOTRANSCRIBE=off` turns it off; groups stay on request). By default, `download_media` on an audio/ptt message transcribes via OpenRouter Whisper (`openai/whisper-large-v3`) after preprocessing to 16 kHz mono FLAC. The response is wrapped in an `<transcription>` XML block. Pass `transcribe: false` to get raw audio bytes instead. Requires `OPENROUTER_API_KEY`. Groq and OpenAI remain as rollback routes via `AUDIO_PROVIDER` (each needs its own key).
 - **Image → text**: opt-in via `download_media({ ..., describe: true })`. Sends the image to an OpenRouter vision model (`VISION_MODEL`, default `openai/gpt-6-luna`); response wrapped in an `<image_description>` XML block. Requires `OPENROUTER_API_KEY`.
 - **Logs**: `WHATSAPP_MCP_DATA_DIR/{wa,mcp}-logs.txt` (pino JSON lines)
 

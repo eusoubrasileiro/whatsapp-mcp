@@ -17,7 +17,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * Addresses of people. An allow-list, so news channels (`@newsletter`), status
  * posts (`@broadcast`) and any kind WhatsApp adds later stay out.
  */
-const PERSON_SUFFIXES = ["@s.whatsapp.net", "@lid", "@hosted", "@hosted.lid"];
+export const PERSON_SUFFIXES = ["@s.whatsapp.net", "@lid", "@hosted", "@hosted.lid"];
 
 export interface UnansweredQuery {
   now: Date;
