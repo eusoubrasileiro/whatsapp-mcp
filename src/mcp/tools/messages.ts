@@ -86,7 +86,7 @@ export function registerMessagesTools(server: ToolRegistrar, deps: ToolDeps): vo
   server.addTool({
     name: "search_messages",
     description:
-      "Search for messages across all chats or within a specific chat, with optional date filtering",
+      "Search for messages across all chats or within a specific chat, with optional date filtering. Also matches what was said in voice notes already transcribed and what images already described show",
     parameters: z.object({
       query: z.string().min(1).describe("The text to search for"),
       chat_jid: z.string().optional().describe("Optional: Search within a specific chat JID"),

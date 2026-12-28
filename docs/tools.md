@@ -33,7 +33,7 @@ Without a label none of the three appears and every output is as before.
 |------|-------------|
 | `list_messages` | Get message history with pagination and date filtering |
 | `get_messages_today` | Convenience tool for today's messages |
-| `search_messages` | Full-text search with optional date filtering |
+| `search_messages` | Full-text search with optional date filtering. Also matches the transcripts and image descriptions already made. |
 | `get_message_context` | Get messages before/after a target message |
 
 An edited message reads as its newest text, with `edited: true`. `reply_to` names the message a
@@ -71,7 +71,7 @@ The send path is guarded three ways — see [`send-guards.md`](./send-guards.md)
 ### Media
 | Tool | Description |
 |------|-------------|
-| `download_media` | Download media (image/video/audio/document/sticker). For audio messages `transcribe` defaults to `true` and returns an `<transcription>` XML block; pass `transcribe: false` for raw audio. For images, opt-in `describe: true` returns an `<image_description>` XML block via an OpenRouter vision model. See below. |
+| `download_media` | Download media (image/video/audio/document/sticker). For audio messages `transcribe` defaults to `true` and returns an `<transcription>` XML block; pass `transcribe: false` for raw audio. For images, opt-in `describe: true` returns an `<image_description>` XML block via an OpenRouter vision model. See below. Transcripts and descriptions are kept with the message: a second call makes no model call. |
 
 ### Reactive monitoring and webhooks
 

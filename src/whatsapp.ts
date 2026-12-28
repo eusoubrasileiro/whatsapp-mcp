@@ -35,10 +35,9 @@ import { readNonNegativeNumber } from "./env-config.ts";
 import { emitInbound } from "./inbound-bus.ts";
 import { type FetchableMedia, fetchMedia, type MediaDownloadRequest } from "./media-fetch.ts";
 import { assertMimeForType, resolveMediaInput } from "./media-input.ts";
+import { transcribeOnce } from "./media-text.ts";
 import { readMessageEdit } from "./message-edit.ts";
 import { createNtfy, resolveNtfyConfig } from "./ntfy.ts";
-import { toFlacMono16k } from "./transcribe/preprocess.ts";
-import { transcribeAudio } from "./transcribe/whisper.ts";
 import { dispatchInbound } from "./webhooks/delivery.ts";
 import { markSentByUs } from "./webhooks/sent-tracker.ts";
 
@@ -468,8 +467,8 @@ export async function sendWhatsAppMedia(
 
 /**
  * Download an inbound voice note and return its Whisper transcript, or `null`
- * when the message has no downloadable audio or transcription fails. Composes
- * the existing download → ffmpeg → Whisper path. Never throws — a transcription
+ * when the message has no downloadable audio, has no speech, or transcription
+ * fails. The transcript is kept, so a voice note is sent to Whisper once. Never throws — a transcription
  * failure must not break webhook delivery or the follow_chat stream. With a media
  * store, the voice note is kept there too; a store failure does not lose the text.
  */
@@ -480,10 +479,9 @@ export async function transcribeMediaMessage(
   if (!msg.media_key || !msg.direct_path || !msg.media_type) return null;
   try {
     const store = process.env.S3_ENABLED === "true";
-    const { buffer } = await fetchMedia(msg, { download: downloadMedia, logger, store });
-    const flac = await toFlacMono16k(buffer);
-    const { text } = await transcribeAudio({ buffer: flac, filename: `${msg.id}.flac`, logger });
-    return text;
+    const bytes = async () =>
+      (await fetchMedia(msg, { download: downloadMedia, logger, store })).buffer;
+    return (await transcribeOnce(msg, bytes, logger)).text;
   } catch (err) {
     logger.warn({ err, msgId: msg.id }, "media transcription failed");
     return null;

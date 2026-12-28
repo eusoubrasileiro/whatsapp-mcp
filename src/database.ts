@@ -20,6 +20,7 @@ import { type BetterSQLite3Database, drizzle } from "drizzle-orm/better-sqlite3"
 import type { Logger } from "pino";
 import { chatDisplayName } from "./db/chat-display-name.ts";
 import { applySchemaDdl } from "./db/ddl.ts";
+import type { MediaText } from "./db/media-text-store.ts";
 import * as schema from "./db/schema.ts";
 
 /**
@@ -90,6 +91,8 @@ export type Message = {
   quoted_id?: string | null;
   quoted_sender?: string | null;
   quoted_text?: string | null;
+  /** Transcript of a voice note or description of an image, once one was made. */
+  media_text?: MediaText | null;
 };
 
 let sqliteInstance: Database.Database | null = null;
@@ -499,6 +502,14 @@ function rowToMessage(row: any): Message {
     quoted_id: row.quoted_id ?? null,
     quoted_sender: row.quoted_sender ?? null,
     quoted_text: row.quoted_text ?? null,
+    media_text:
+      row.media_text == null
+        ? null
+        : {
+            text: row.media_text,
+            model: row.media_text_model ?? "",
+            duration_s: row.media_text_seconds ?? undefined,
+          },
   };
 }
 
@@ -524,6 +535,9 @@ const messageColumns = {
   quoted_id: schema.messages.quotedId,
   quoted_sender: schema.messages.quotedSender,
   quoted_text: schema.messages.quotedText,
+  media_text: schema.messages.mediaText,
+  media_text_model: schema.messages.mediaTextModel,
+  media_text_seconds: schema.messages.mediaTextSeconds,
 };
 
 export function getMessages(chatJid: string, limit: number = 20, page: number = 0): Message[] {
@@ -806,9 +820,9 @@ export function searchMessages(
   try {
     const offset = page * limit;
     const searchPattern = `%${searchQuery}%`;
-    const filters: SQL[] = [
-      like(sql`LOWER(${schema.messages.content})`, searchPattern.toLowerCase()),
-    ];
+    // What was typed, what was said in a voice note, what an image shows.
+    const text = sql`LOWER(${schema.messages.content} || char(10) || COALESCE(${schema.messages.mediaText}, ''))`;
+    const filters: SQL[] = [like(text, searchPattern.toLowerCase())];
 
     if (chatJid) {
       filters.push(inArray(schema.messages.chatJid, getAliasGroup(chatJid)));

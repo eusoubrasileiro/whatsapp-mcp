@@ -37,10 +37,18 @@ export function formatDbMessageForJson(msg: DbMessage) {
       file_size: msg.file_length,
       downloaded: !!msg.media_object_key,
       object_key: msg.media_object_key ?? null,
+      ...describeMediaText(msg),
     };
   }
 
   return result;
+}
+
+/** Kept apart from `content`, so nobody takes a transcript for something that was typed. */
+function describeMediaText({ media_type, media_text }: DbMessage): Record<string, unknown> {
+  if (!media_text) return {};
+  if (media_type === "image") return { description: media_text.text };
+  return media_text.text ? { transcription: media_text.text } : { no_speech: true };
 }
 
 export function formatDbChatForJson(chat: DbChat) {

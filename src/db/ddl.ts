@@ -141,6 +141,9 @@ export function applySchemaDdl(sqlite: Database.Database): void {
     ["media_save_attempts", "INTEGER"],
     ["media_save_next_at", "TEXT"],
     ["media_save_ended", "TEXT"],
+    ["media_text", "TEXT"],
+    ["media_text_model", "TEXT"],
+    ["media_text_seconds", "REAL"],
   ] as const;
   for (const [col, type] of addedColumns) {
     try {

@@ -134,7 +134,7 @@ boot). There is no migration runner, so a new table or column must be declared i
 | Table | Holds |
 |---|---|
 | `chats` | One row per chat JID, with name and `last_message_time` |
-| `messages` | Primary key `(id, chat_jid)`. Text content plus media metadata (`media_type`, `mimetype`, `media_key`, `direct_path`, `file_length`, hashes) and `media_object_key` once the media has been copied to S3 (`t/{tenantId}/{sanitizedJid}/{msgId}.{ext}`). An edited message keeps its first text in `original_content` and the time in `edited_at`; a reply keeps `quoted_id`, `quoted_sender` and `quoted_text`. `media_save_attempts`, `media_save_next_at` and `media_save_ended` (`gone` or `failed`) are filled only when saving its media failed |
+| `messages` | Primary key `(id, chat_jid)`. Text content plus media metadata (`media_type`, `mimetype`, `media_key`, `direct_path`, `file_length`, hashes) and `media_object_key` once the media has been copied to S3 (`t/{tenantId}/{sanitizedJid}/{msgId}.{ext}`). An edited message keeps its first text in `original_content` and the time in `edited_at`; a reply keeps `quoted_id`, `quoted_sender` and `quoted_text`. `media_save_attempts`, `media_save_next_at` and `media_save_ended` (`gone` or `failed`) are filled only when saving its media failed. `media_text` holds the transcript of a voice note (empty = no speech) or the description of an image, with `media_text_model` and `media_text_seconds` |
 | `contacts` | JID, saved name, push name (`notify`), phone number |
 | `jid_aliases` | Maps phone-number JIDs and `@lid` JIDs of the same person to one `canonical_jid`, so filters and guards cannot be bypassed by a PN/LID mismatch |
 | `webhook_subscriptions` | Outbound webhook registrations — see [`webhooks.md`](./webhooks.md) |

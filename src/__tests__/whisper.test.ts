@@ -13,7 +13,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { TranscribeError, transcribeAudio } from "../transcribe/whisper.ts";
+import { NoSpeechError, TranscribeError, transcribeAudio } from "../transcribe/whisper.ts";
 
 const KEYS = ["OPENROUTER_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY"] as const;
 const VARS = [...KEYS, "AUDIO_PROVIDER", "WHISPER_MODEL"] as const;
@@ -192,6 +192,18 @@ describe("transcribeAudio", () => {
     fetchMock.mockResolvedValue(okJson({ text: "   " }));
     await expect(transcribeAudio({ buffer: Buffer.from("x") })).rejects.toBeInstanceOf(
       TranscribeError,
+    );
+  });
+
+  it("tells silence apart from an empty answer of the service", async () => {
+    process.env.OPENROUTER_API_KEY = "k";
+    fetchMock.mockResolvedValue(okJson({ text: "" }));
+    await expect(transcribeAudio({ buffer: Buffer.from("x") })).rejects.toBeInstanceOf(
+      NoSpeechError,
+    );
+    fetchMock.mockResolvedValue({ ok: true, status: 200, text: async () => "" });
+    await expect(transcribeAudio({ buffer: Buffer.from("x") })).rejects.not.toBeInstanceOf(
+      NoSpeechError,
     );
   });
 
