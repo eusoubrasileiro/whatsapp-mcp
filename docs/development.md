@@ -97,8 +97,7 @@ image a spec fails, never skips, and the failure prints the `docker pull` line.
   drives two numbers and the hub through it: own path and own token, the other number's token
   refused, each label's media served from its own store and refused under the other label,
   the status port never routed, everything else answered by the hub's PIN form. It also holds
-  each store to its memory ceiling with four of the largest objects at once, which needs free
-  swap on the machine that runs the suite.
+  each store to its memory ceiling, with its swap off, with four 16 MiB objects at once.
 - `migration-rehearsal` starts a server in the new shape on a copy of the single-instance data
   layout and proves the pairing files and the database are byte-identical afterwards.
 - `store-migration` rehearses the move from one shared store to one store per number, in the

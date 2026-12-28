@@ -92,7 +92,7 @@ programs.
 |----------|------|-------------|
 | `PUBLIC_DOMAIN` | both | The one public hostname. The hub answers at `/`, each number under `/<label>/`. |
 | `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` | number | Credentials of this number's own RustFS media store. Required: the file does not render without them. A different pair in every number's file (`openssl rand -hex 16` each); the shared stack reads no store credential. |
-| `STORE_MEM_LIMIT` | number | Memory ceiling of this number's store. Default `150m`. |
+| `STORE_MEM_LIMIT` | number | Memory ceiling of this number's store. Default `512m` (512 MiB). Change it only with the owner's word. |
 | `COMPOSE_FILE` | number | `docker-compose.instance.yaml`, so `docker compose --env-file .env.<label> …` picks the number's file. |
 | `INSTANCE` | number | The number's label. It names the compose project, the containers (`whatsapp-mcp-<label>` and its store `whatsapp-mcp-<label>-minio`), the routes (`/<label>/…`), the data directory and the media prefix. |
 | `INSTANCE_DATA_DIR` | number | Host directory mounted at `/data`; the store's objects live in its `minio/` subdirectory. Default `/storage/whatsapp-mcp-<label>`. Set it only to keep a number on a directory that already holds its pairing. |

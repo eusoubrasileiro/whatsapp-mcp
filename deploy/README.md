@@ -467,18 +467,17 @@ Storage is bind-mounted at `<data>/minio` — `/storage/whatsapp-mcp-<label>/min
 directory `INSTANCE_DATA_DIR` names — so an offsite backup of a number's data tree covers its
 media. The directory must belong to uid 10001, the user the store runs as.
 
-**Memory.** Each store has a ceiling of 150 MiB of RAM (`STORE_MEM_LIMIT` in `.env.<label>`
-changes it). The ceiling is a limit, not a cost: an idle store uses a fraction of it, whatever
-the limit and however many objects it holds — read it with
-`docker stats --no-stream whatsapp-mcp-<label>-minio`. One file at a time fits under the
-ceiling, even of the largest size the app stores. Several of the largest at once fit only
-because the store may spill into the host's swap (the file sets no swap limit on purpose; the
-routing spec of `pnpm test:e2e` re-checks four at once on every run); on a host with no free
-swap the kernel stops the store instead. Docker starts it again within seconds and the
+**Memory.** Each store has a ceiling of 512 MiB of RAM (`STORE_MEM_LIMIT` in `.env.<label>`
+changes it, only with the owner's word). The ceiling is a cap, not a reservation or a cost: an
+idle store uses a fraction of it, whatever the limit and however many objects it holds — read it
+with `docker stats --no-stream whatsapp-mcp-<label>-minio`. A host may have no swap, so the
+ceiling itself must hold a burst of large files (the routing spec of `pnpm test:e2e` re-checks
+four 16 MiB files at once, with the store's swap off, on every run). A burst above the ceiling
+with no free swap makes the kernel stop the store: Docker starts it again within seconds and the
 WhatsApp connection is not involved, but the calls in flight fail.
 `docker inspect --format '{{.State.OOMKilled}} {{.RestartCount}}' whatsapp-mcp-<label>-minio`
 should read `false 0`; if it does not, raise `STORE_MEM_LIMIT` for that number (for example
-`200m`), recreate its store and read the two values again.
+`768m`), recreate its store and read the two values again.
 
 Sanity-check after deploy:
 
@@ -498,7 +497,7 @@ curl -sS -o /dev/null -w "%{http_code}\n" "https://wa.example.com/<label>/media/
 
 # the ceiling
 docker inspect --format '{{.HostConfig.Memory}}' whatsapp-mcp-<label>-minio
-# expect 157286400 (150 MiB)
+# expect 536870912 (512 MiB)
 ```
 
 After a backfill (`scripts/backfill-media.sh`, only for deployments older than the media plane), pick any row with `media_object_key IS NOT NULL` and `curl -I` its public URL — should return `HTTP/2 200`.
