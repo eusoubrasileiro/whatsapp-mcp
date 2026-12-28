@@ -140,6 +140,38 @@ describe("saving media as it arrives", () => {
     expect(savedKey("flaky")).toBeNull();
   });
 
+  it("tries again when WhatsApp answers an error that does not mean the file is gone", async () => {
+    downloadMedia.mockRejectedValueOnce(http(500));
+    receive("busy");
+    const s = saver();
+    await s.drain();
+    clock = new Date(NOW.getTime() + 61_000);
+    await s.drain();
+    expect(savedKey("busy")).not.toBeNull();
+  });
+
+  it("saves live files one after the other, and pauses after a backlog file", async () => {
+    receive("live-1");
+    receive("live-2", { timestamp: new Date(NOW.getTime() - 120_000) });
+    receive("old-1", { timestamp: new Date(NOW.getTime() - 86_400_000) });
+    receive("old-2", { timestamp: new Date(NOW.getTime() - 2 * 86_400_000) });
+    const s = saver({ backlogPauseMs: 60_000 });
+    const done = s.drain();
+
+    await vi.waitFor(() => expect(savedKey("old-1")).not.toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(asked()).toEqual(["live-1", "live-2", "old-1"]);
+
+    s.stop();
+    await done;
+  });
+
+  it("finishes without an error when nothing is waiting", async () => {
+    const error = vi.fn();
+    await saver({ logger: { error } as never }).drain();
+    expect(error).not.toHaveBeenCalled();
+  });
+
   it("does not store a file whose bytes are not the ones WhatsApp described", async () => {
     downloadMedia.mockResolvedValueOnce({
       buffer: BYTES.subarray(0, 3),
