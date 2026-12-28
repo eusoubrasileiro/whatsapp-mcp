@@ -291,7 +291,7 @@ describe("a number's compose project: the app and its own store", () => {
     ]);
   });
 
-  it("adds OAuth and media autosave settings and keeps the per-line store configuration", () => {
+  it("adds OAuth, media autosave and autotranscribe settings and keeps the per-line store configuration", () => {
     for (const env of [PESSOAL_ENV, instanceEnv("empresa")]) {
       const then = only(instance66(env), APP);
       const now = app(env);
@@ -303,12 +303,16 @@ describe("a number's compose project: the app and its own store", () => {
         OAUTH_REDIRECT_URIS,
         MEDIA_AUTOSAVE,
         MEDIA_AUTOSAVE_MAX_MB,
+        AUDIO_AUTOTRANSCRIBE,
+        AUDIO_AUTOTRANSCRIBE_MAX_HOURS,
         ...existingSettings
       } = is;
       expect(OAUTH_ISSUER_URL).toBe(`https://${HOST}/${env.INSTANCE}`);
       expect(OAUTH_REDIRECT_URIS).toBe("");
       expect(MEDIA_AUTOSAVE).toBe("");
       expect(MEDIA_AUTOSAVE_MAX_MB).toBe("");
+      expect(AUDIO_AUTOTRANSCRIBE).toBe("");
+      expect(AUDIO_AUTOTRANSCRIBE_MAX_HOURS).toBe("");
       expect(Object.keys(existingSettings).sort()).toEqual(Object.keys(was).sort());
       expect(Object.keys(was).filter((key) => is[key] !== was[key])).toEqual(["S3_ENDPOINT"]);
       expect(is.S3_ENDPOINT).toBe(`whatsapp-mcp-${env.INSTANCE}-minio`);
@@ -404,6 +408,8 @@ describe("the personal number moving from the single-instance layout: data stays
   /** The exception table of the plan: the only keys allowed to differ from today's service. */
   const CHANGED = ["MEDIA_PUBLIC_BASE_URL", "PUBLIC_QR_URL", "S3_ENDPOINT", "STREAM_PUBLIC_URL"];
   const ADDED = [
+    "AUDIO_AUTOTRANSCRIBE",
+    "AUDIO_AUTOTRANSCRIBE_MAX_HOURS",
     "HUB_INSTANCE_SECRET",
     "INSTANCE_DESCRIPTION",
     "INSTANCE_LABEL",

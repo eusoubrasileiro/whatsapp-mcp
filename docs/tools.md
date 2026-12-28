@@ -80,7 +80,7 @@ The send path is guarded three ways — see [`send-guards.md`](./send-guards.md)
 
 ## Audio transcription & image description
 
-`download_media` doubles as a transcription / vision endpoint via two optional parameters:
+Audios in a chat with a person are transcribed by themselves once saved (`AUDIO_AUTOTRANSCRIBE`, see [`configuration.md`](./configuration.md)); group audios only on request. `download_media` doubles as a transcription / vision endpoint via two optional parameters:
 
 | Param | Default | Behavior |
 |---|---|---|
