@@ -20,6 +20,7 @@ import pino from "pino";
 import { executeDownloadMedia } from "../actions.ts";
 import { getMessageById, initializeDatabase, searchMessages, storeMessage } from "../database.ts";
 import { formatDbMessageForJson } from "../formatters.ts";
+import { transcribeOnce } from "../media-text.ts";
 import { setStorageClient } from "../storage.ts";
 import { NoSpeechError } from "../transcribe/whisper.ts";
 import { socketState, transcribeMediaMessage } from "../whatsapp.ts";
@@ -124,6 +125,30 @@ describe("a transcript is made once and kept", () => {
     receive("a");
     expect(read("a").media.transcription).toBe("O orçamento ficou pronto");
   });
+});
+
+/** A FLAC that is only its STREAMINFO header: what says how long the audio is. */
+function flacHeader(rate: number, samples: number): Buffer {
+  const flac = Buffer.alloc(42);
+  flac.write("fLaC", 0);
+  flac.writeUIntBE(rate << 4, 18, 3);
+  flac.writeUInt32BE(samples, 22);
+  return flac;
+}
+
+it.each([
+  ["both", 16_000, 48_000, 3],
+  ["no sample count", 16_000, 0, undefined],
+  ["no rate", 0, 48_000, undefined],
+])("takes the length from a FLAC header with %s", async (_name, rate, samples, seconds) => {
+  transcribeAudio.mockResolvedValue({ text: "oi", model: "whisper" });
+  receive("a");
+  const made = await transcribeOnce(
+    { id: "a", chat_jid: CHAT },
+    async () => flacHeader(rate, samples),
+    logger,
+  );
+  expect(made.duration_s).toBe(seconds);
 });
 
 it("keeps an image description the same way", async () => {

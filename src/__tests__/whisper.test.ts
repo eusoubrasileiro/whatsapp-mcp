@@ -177,6 +177,22 @@ describe("transcribeAudio", () => {
     await expect(transcribeAudio({ buffer: Buffer.from("x") })).rejects.toThrow(/429/);
   });
 
+  it.each([
+    ["seconds", "1200", 1_200_000],
+    ["a date", "Mon, 28 Dec 2026 12:20:00 GMT", 1_200_000],
+    ["a date already past", "Mon, 28 Dec 2026 11:00:00 GMT", undefined],
+    ["something unreadable", "soon", undefined],
+  ])("reads Retry-After given as %s", async (_name, header, waitMs) => {
+    vi.useFakeTimers({ now: new Date("2026-12-28T12:00:00Z"), toFake: ["Date"] });
+    process.env.OPENROUTER_API_KEY = "k";
+    fetchMock.mockResolvedValue(
+      new Response("", { status: 429, headers: { "retry-after": header } }),
+    );
+    const refused = await transcribeAudio({ buffer: Buffer.from("x") }).catch((err) => err);
+    expect(refused.retryAfterMs).toBe(waitMs);
+    vi.useRealTimers();
+  });
+
   it("throws rather than passing an unrecognised body off as speech", async () => {
     // Handing {"error":...} to an agent as the sender's words is the worst
     // available failure — it fabricates what a human said.

@@ -9,7 +9,7 @@
 
 import { and, desc, eq, gt, inArray, isNotNull, isNull, like, or, sql } from "drizzle-orm";
 
-import { getDb, getMessageById, type Message } from "../database.ts";
+import { getDb } from "../database.ts";
 import { messages, schemaMeta } from "./schema.ts";
 import { PERSON_SUFFIXES } from "./unanswered.ts";
 
@@ -18,7 +18,7 @@ export const MAX_TRIES = 3;
 const TRIES_PREFIX = "audio_autotranscribe_tries:";
 
 export interface PendingAudio {
-  message: Message;
+  message: { id: string; chat_jid: string };
   objectKey: string;
   attempts: number;
 }
@@ -54,8 +54,11 @@ export function nextAudioToTranscribe(limits: { now: Date; since: Date }): Pendi
     .limit(1)
     .get();
   if (!row?.id || !row.chat || !row.objectKey) return null;
-  const message = getMessageById(row.id, row.chat);
-  return message ? { message, objectKey: row.objectKey, attempts: row.attempts ?? 0 } : null;
+  return {
+    message: { id: row.id, chat_jid: row.chat },
+    objectKey: row.objectKey,
+    attempts: row.attempts ?? 0,
+  };
 }
 
 function writeMeta(key: string, value: string): void {
