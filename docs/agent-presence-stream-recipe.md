@@ -57,8 +57,8 @@ true for persona mode: so you see — and don't contradict — what they said ma
   want the raw bytes or an image.
 - **`reply_to` names the message a quoted reply answers**, so a "yes" in a group has a
   target. It is `null` when the message is not a reply.
-- Non-audio media carries a `media` block with `transcription: null`; call
-  `download_media` on demand.
+- Non-audio media carries a `media` block with `transcription: null`; `download_media`
+  returns the file, which the server saves as it arrives.
 
 ## Reconnect without loss or duplication
 

@@ -1,10 +1,12 @@
+import { statfs } from "node:fs/promises";
 import { resolvePublicQrUrl } from "./connection-notifier.ts";
 import { ConnectionWatchdog, readWatchdogEnv } from "./connection-watchdog.ts";
 import { closeDatabase } from "./database.ts";
+import { createMediaAutosave, type MediaAutosave, readMediaAutosaveEnv } from "./media-autosave.ts";
 import { createNtfy, resolveNtfyConfig } from "./ntfy.ts";
 import { createAppLoggers, startServers } from "./server-startup.ts";
 import { createFileWatchdogStore } from "./watchdog-store.ts";
-import { getConnectionState, startWhatsAppConnection } from "./whatsapp.ts";
+import { downloadMedia, getConnectionState, startWhatsAppConnection } from "./whatsapp.ts";
 
 const dataDir = process.env.WHATSAPP_MCP_DATA_DIR || ".";
 const { waLogger, mcpLogger } = createAppLoggers(dataDir);
@@ -25,6 +27,7 @@ function exitForRestart(code: number): never {
 }
 
 let watchdog: ConnectionWatchdog | null = null;
+let autosave: MediaAutosave | null = null;
 
 async function main() {
   mcpLogger.info("Starting WhatsApp MCP Server...");
@@ -51,6 +54,22 @@ async function main() {
   });
   watchdog.start();
 
+  const { enabled, maxBytes } = readMediaAutosaveEnv(process.env);
+  if (enabled) {
+    autosave = createMediaAutosave({
+      download: downloadMedia,
+      logger: waLogger,
+      maxBytes,
+      isConnected: () => getConnectionState().status === "connected",
+      // The number's store keeps its files on this same disk.
+      freeBytes: async () => {
+        const { bavail, bsize } = await statfs(dataDir);
+        return bavail * bsize;
+      },
+    });
+    autosave.start();
+  }
+
   // Start WhatsApp connection in background (non-blocking)
   // MCP tools already handle socketState.socket being null gracefully
   mcpLogger.info("Attempting to connect to WhatsApp...");
@@ -65,6 +84,7 @@ async function shutdown(signal: string) {
   mcpLogger.info(`Received ${signal}. Shutting down gracefully...`);
 
   watchdog?.stop();
+  autosave?.stop();
 
   closeDatabase();
 

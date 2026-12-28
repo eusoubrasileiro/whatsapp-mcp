@@ -97,7 +97,8 @@ while the container writes captures an inconsistent snapshot; `scripts/backup.sh
 - `contacts` — upsert, target wins, source fills NULLs.
 
 Both need the container stopped (the live writer holds the WAL lock). Imported messages have no
-`media_object_key`; `download_media` re-fetches their media on demand. Commands:
+`media_object_key`: the server saves the media of the last month by itself, while WhatsApp still
+has it; for anything older `download_media` asks the phone, which often fails. Commands:
 [`deploy/README.md`](../deploy/README.md#restoring-a-db--overwrite-vs-merge).
 
 ## Troubleshooting (HTTP deployment)
