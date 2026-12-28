@@ -169,6 +169,16 @@ describe("the label converter", () => {
   });
 });
 
+/**
+ * The rendered file with the store's swap turned off, as on a host that has none: its ceiling
+ * alone must hold a burst, whatever the machine running the suite has free.
+ */
+function withSwapOff(rendered: RenderedCompose): RenderedCompose {
+  const store = rendered.services.minio as RenderedService;
+  const capped = { ...store, memswap_limit: store.mem_limit };
+  return { ...rendered, services: { ...rendered.services, minio: capped } };
+}
+
 describe("two numbers and the hub behind one host, on Traefik", () => {
   const pin = secret(6);
   const servers = {} as Record<Label, E2eServer>;
@@ -241,7 +251,7 @@ describe("two numbers and the hub behind one host, on Traefik", () => {
     // service and that number's own pair.
     const storesUp = await Promise.allSettled(
       LABELS.map(async (label) => {
-        stores[label] = await startStore(compose[label]);
+        stores[label] = await startStore(withSwapOff(compose[label]));
       }),
     );
     for (const result of storesUp) if (result.status === "rejected") throw result.reason;
@@ -944,14 +954,15 @@ describe("two numbers and the hub behind one host, on Traefik", () => {
     });
   });
 
-  describe("9. each store keeps to its 150 MiB ceiling", () => {
+  describe("9. each store keeps to its 512 MiB ceiling", () => {
     const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
     it.each(LABELS)(
       "%s: the store the rendered service describes is capped and healthy",
       (label) => {
         expect(stores[label].inspect()).toMatchObject({
-          memory: 157286400,
+          memory: 536870912,
+          memorySwap: 536870912,
           health: "healthy",
           running: true,
           oomKilled: false,
@@ -987,7 +998,8 @@ describe("two numbers and the hub behind one host, on Traefik", () => {
       expect(back.map(sha)).toEqual(objects.map(({ bytes }) => sha(bytes)));
       for (const label of LABELS) {
         expect(stores[label].inspect()).toMatchObject({
-          memory: 157286400,
+          memory: 536870912,
+          memorySwap: 536870912,
           health: "healthy",
           running: true,
           oomKilled: false,

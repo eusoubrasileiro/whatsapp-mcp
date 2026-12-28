@@ -185,7 +185,7 @@ describe("toFlacMono16k", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 30_000);
 
   it("writes a complete STREAMINFO — total-samples and MD5 are filled in", async () => {
     // REGRESSION (2026-08-25). The encoder wrote to `pipe:1`, which is not

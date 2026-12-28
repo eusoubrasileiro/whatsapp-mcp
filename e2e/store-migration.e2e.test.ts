@@ -57,7 +57,7 @@ const CHAT: Record<Label, string> = {
   empresa: "5500000009999@s.whatsapp.net",
 };
 const PREFIX = "t/empresa/";
-const CEILING = "157286400";
+const CEILING = "536870912";
 const REFUSED = [403, 404];
 const MIB = 1024 * 1024;
 

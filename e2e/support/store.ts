@@ -100,6 +100,8 @@ export function storeCompose(rendered: RenderedCompose, place: Placement): Store
 interface StoreState {
   /** The memory ceiling in bytes; 0 when there is none. */
   memory: number;
+  /** Memory and swap together, in bytes: equal to `memory` when the container may not swap. */
+  memorySwap: number;
   health: string;
   running: boolean;
   oomKilled: boolean;
@@ -173,12 +175,13 @@ function inspectContainer(container: string): StoreState {
   const [info] = JSON.parse(run.out) as {
     Image: string;
     RestartCount: number;
-    HostConfig: { Memory: number };
+    HostConfig: { Memory: number; MemorySwap: number };
     State: { Running: boolean; OOMKilled: boolean; Health?: { Status: string } };
   }[];
   if (!info) throw new Error(`docker inspect ${container} printed nothing`);
   return {
     memory: info.HostConfig.Memory,
+    memorySwap: info.HostConfig.MemorySwap,
     health: info.State.Health?.Status ?? "none",
     running: info.State.Running,
     oomKilled: info.State.OOMKilled,
