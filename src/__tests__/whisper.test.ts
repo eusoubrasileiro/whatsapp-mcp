@@ -181,6 +181,7 @@ describe("transcribeAudio", () => {
     ["seconds", "1200", 1_200_000],
     ["a date", "Mon, 28 Dec 2026 12:20:00 GMT", 1_200_000],
     ["a date already past", "Mon, 28 Dec 2026 11:00:00 GMT", undefined],
+    ["no wait at all", "0", undefined],
     ["something unreadable", "soon", undefined],
   ])("reads Retry-After given as %s", async (_name, header, waitMs) => {
     vi.useFakeTimers({ now: new Date("2026-12-28T12:00:00Z"), toFake: ["Date"] });

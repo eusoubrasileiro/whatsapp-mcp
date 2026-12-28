@@ -248,6 +248,17 @@ describe("audios from people get their text by themselves", () => {
     expect([text("garbage"), text("gone")]).not.toContain(null);
   });
 
+  it("pauses, without using up a try, when ffmpeg is not there", async () => {
+    vi.stubEnv("FFMPEG_BIN", "/nowhere/ffmpeg");
+    receive("a");
+    const q = queue();
+    await q.drain();
+    vi.unstubAllEnvs();
+    later(5 * MINUTE);
+    await q.drain();
+    expect(text("a")).toBe("O orçamento ficou pronto");
+  });
+
   it("gives up at once on an empty file and on one that is too large", async () => {
     request.mockImplementation(async () => answer({ error: "too large" }, 413));
     receive("empty", {}, Buffer.alloc(0));

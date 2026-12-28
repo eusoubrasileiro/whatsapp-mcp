@@ -128,24 +128,25 @@ describe("a transcript is made once and kept", () => {
 });
 
 /** A FLAC that is only its STREAMINFO header: what says how long the audio is. */
-function flacHeader(rate: number, samples: number): Buffer {
+function flacHeader(rate: number, samples: number, magic: string): Buffer {
   const flac = Buffer.alloc(42);
-  flac.write("fLaC", 0);
+  flac.write(magic, 0);
   flac.writeUIntBE(rate << 4, 18, 3);
   flac.writeUInt32BE(samples, 22);
   return flac;
 }
 
 it.each([
-  ["both", 16_000, 48_000, 3],
-  ["no sample count", 16_000, 0, undefined],
-  ["no rate", 0, 48_000, undefined],
-])("takes the length from a FLAC header with %s", async (_name, rate, samples, seconds) => {
+  ["both", 16_000, 48_000, 3, "fLaC"],
+  ["no sample count", 16_000, 0, undefined, "fLaC"],
+  ["no rate", 0, 48_000, undefined, "fLaC"],
+  ["another format's first bytes", 16_000, 48_000, undefined, "OggS"],
+])("takes the length from a FLAC header with %s", async (_name, rate, samples, seconds, magic) => {
   transcribeAudio.mockResolvedValue({ text: "oi", model: "whisper" });
   receive("a");
   const made = await transcribeOnce(
     { id: "a", chat_jid: CHAT },
-    async () => flacHeader(rate, samples),
+    async () => flacHeader(rate, samples, magic),
     logger,
   );
   expect(made.duration_s).toBe(seconds);
