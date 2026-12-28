@@ -1,16 +1,34 @@
 #!/usr/bin/env sh
-# Fast gate (~15-30s). Runs on every commit — catches type and unit-level
-# regressions without blocking the inner loop. Stages, in order:
-#   1. lint-staged   — biome auto-fix on staged files
-#   2. tsc --noEmit  — full project type-check (catches cross-file effects)
-#   3. test:coverage — unit tests; produces coverage-summary.json for stage 4
-#   4. quality-gate  — deterministic metrics ratchet vs quality-baseline.json
-#
-# No LLM reviewer here (standards.md §5): the commit, its message and its
-# Ratified-by trailer do not exist yet, so it would review nothing. Pre-push runs it.
+# Fast gate, on every commit: Biome on the staged files, the typecheck, and the test files staged
+# here, on a short turn in the machine's line. All tests, their coverage and the quality gate run
+# once, at the push. No LLM reviewer here: the commit and its Ratified-by trailer do not exist yet.
 set -e
-
+. scripts/lib/worktree-lock.sh
 pnpm exec lint-staged
-pnpm exec tsc --noEmit
-pnpm test:coverage --silent
-pnpm quality-gate
+AMITICIA_GATE_SHORT=1 sh scripts/gate-lock.sh pool pnpm exec tsc --noEmit
+
+# Runs a command on the staged files that match the patterns, or nothing when there are none.
+on_staged() { # <command> <pattern>...
+  runner=$1
+  shift
+  staged=$(git -c core.quotePath=off diff --cached --name-only --diff-filter=ACMR -- "$@")
+  [ -n "$staged" ] || return 0
+  case $runner in
+    # node reads its arguments as glob patterns, and a pattern that matches nothing is green.
+    node*) staged=$(printf '%s\n' "$staged" | sed 's/[][*?{}()!\\]/\\&/g') ;;
+  esac
+  # One argument per line, never expanded: a file name may hold brackets.
+  set -f
+  old_ifs=$IFS
+  IFS='
+'
+  # shellcheck disable=SC2086
+  set -- $staged
+  IFS=$old_ifs
+  # shellcheck disable=SC2086
+  AMITICIA_GATE_SHORT=1 sh scripts/gate-lock.sh pool $runner "$@"
+  set +f
+}
+on_staged "pnpm exec vitest run --passWithNoTests" \
+  "src/__tests__/*.test.ts"
+on_staged "node --test" "scripts/*.test.mjs"

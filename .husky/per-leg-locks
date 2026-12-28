@@ -1,0 +1,5 @@
+# This file opts the repository out of the hook-wide lock that the machine-wide husky init.sh
+# (standards/workstation/husky/init.sh) takes for pre-commit and pre-push. The hooks here lock each
+# heavy leg themselves, one token of its class: scripts/gate-lock.sh, the same file as WaHub's.
+# The issue numbers, .husky/lib/gate-steps.sh, proc-group.sh and gate-phase-holder.sh its comments
+# name are WaHub's and do not exist here.
