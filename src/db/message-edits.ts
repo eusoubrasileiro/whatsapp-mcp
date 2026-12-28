@@ -5,10 +5,10 @@
  * by the quality-gate ratchet.
  */
 
-import type { MessageEdit } from "@amiticia/baileys-client";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { getAliasGroup, getDb, resolveCanonicalJid } from "../database.ts";
+import type { MessageEdit } from "../message-edit.ts";
 import { messages } from "./schema.ts";
 
 /**
