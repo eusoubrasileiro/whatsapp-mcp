@@ -83,13 +83,16 @@ describe("status posts", () => {
     const hooks = await captureHooks();
 
     await hooks.onHistorySync?.({
-      chats: [{ id: STATUS, name: "Status" }],
+      chats: [
+        { id: STATUS, name: "Status" },
+        { id: LID, name: "Ana" },
+      ],
       contacts: [],
       messages: [statusPost("s1"), statusPost("s2", true)],
     } as never);
 
     expect(storedMessages()).toEqual([]);
-    expect(chatJids()).toEqual([]);
+    expect(chatJids()).toEqual([LID]);
     expect(storedAliases()).toEqual([]);
   });
 
