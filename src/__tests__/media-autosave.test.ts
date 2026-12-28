@@ -245,6 +245,12 @@ describe("one download for everybody", () => {
     expect(x.stored).toEqual(y.stored);
   });
 
+  it("lets download_media ask the phone for a file WhatsApp no longer has", async () => {
+    receive("a");
+    await executeDownloadMedia(logger, { message_id: "a", chat_jid: CHAT, transcribe: false });
+    expect(downloadMedia).toHaveBeenCalledWith(expect.objectContaining({ askPhone: true }));
+  });
+
   it("asks the phone when the shared download could not", async () => {
     receive("a");
     const msg = getMessageById("a", CHAT)!;
