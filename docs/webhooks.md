@@ -70,8 +70,11 @@ the MCP signs but can't enforce the window; the receiver must).
   "message_id": "…", "chat_jid": "…@s.whatsapp.net", "sender_jid": "…@s.whatsapp.net",
   "timestamp": "2026-06-01T14:32:07.000Z", "is_from_me": false,
   "content": "text body or empty for media", "transcript": "voice-note text or null",
+  "reply_to": { "id": "…", "sender_jid": "…@lid", "excerpt": "start of the quoted text" },
   "media": { "type": "ptt", "mimetype": "audio/ogg; codecs=opus", "file_size": 4821 } }
 ```
+
+`reply_to` is `null` when the message is not a quoted reply.
 
 > **Not yet a multi-tenant SaaS.** Subscriptions are tenant-tagged (`TENANT_ID`,
 > `default` today) so the data model is forward-ready, but serving multiple tenants

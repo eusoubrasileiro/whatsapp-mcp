@@ -30,9 +30,11 @@ import {
   storeContact,
   storeMessage,
 } from "./database.ts";
+import { applyMessageEdit } from "./db/message-edits.ts";
 import { readNonNegativeNumber } from "./env-config.ts";
 import { emitInbound } from "./inbound-bus.ts";
 import { assertMimeForType, resolveMediaInput } from "./media-input.ts";
+import { readMessageEdit } from "./message-edit.ts";
 import { createNtfy, resolveNtfyConfig } from "./ntfy.ts";
 import { toFlacMono16k } from "./transcribe/preprocess.ts";
 import { transcribeAudio } from "./transcribe/whisper.ts";
@@ -302,6 +304,12 @@ async function doStartConnection(logger: P.Logger, attemptId: number): Promise<v
       // report success for a message that never landed. Surface it in the logs.
       onMessagesUpdate: async (updates) => {
         logAckErrors(updates, logger);
+        for (const update of updates) {
+          const edit = readMessageEdit(update);
+          if (!edit) continue;
+          const applied = applyMessageEdit(edit);
+          logger.info({ msgId: edit.id, chatId: edit.chat_jid, applied }, "Message edit received");
+        }
       },
 
       onMessageUpsert: async (messages, type) => {

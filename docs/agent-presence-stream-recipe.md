@@ -45,7 +45,8 @@ true for persona mode: so you see — and don't contradict — what they said ma
   "is_from_me": false,
   "content": "Para o Dave 👆",
   "timestamp": "2026-07-02T14:58:20.000Z",
-  "reply_to": null,
+  "reply_to": { "id": "3EB0…", "sender_jid": "…@lid", "sender_display": "Dave Example",
+                "excerpt": "Friday?" },
   "media": { "type": "ptt", "mimetype": "audio/ogg; codecs=opus",
              "transcription": "Olá, tudo bem?", "fetch_id": "A577AE…" }
 }
@@ -54,6 +55,8 @@ true for persona mode: so you see — and don't contradict — what they said ma
 - **Voice notes arrive already transcribed** when the stream opted into `transcribe`
   (the default). `media.fetch_id` + `chat_jid` is the handle for `download_media` if you
   want the raw bytes or an image.
+- **`reply_to` names the message a quoted reply answers**, so a "yes" in a group has a
+  target. It is `null` when the message is not a reply.
 - Non-audio media carries a `media` block with `transcription: null`; call
   `download_media` on demand.
 
@@ -77,14 +80,6 @@ attach. With no `since`, the stream starts from now.
   `wait_for_messages` is simpler. Don't loop it to "stay present" — that burns turns.
 - **A deployed, headless service that owns an HTTPS endpoint** (server, n8n, cloud
   function) → `register_webhook` pushes to your URL instead.
-
-## Known gaps
-
-- **`reply_to` is always `null` today.** Groups steer with quoted replies ("Para o
-  Dave 👆") and the field is in the contract, but the current parse/persistence layer
-  does not carry the quoted message. Populating it needs quoted-context extraction in
-  `@amiticia/baileys-client` + a DB column — a follow-up. Read the field defensively;
-  it will become non-null without a schema change on the consumer side.
 
 ## Operator notes
 

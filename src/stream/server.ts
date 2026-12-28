@@ -22,6 +22,7 @@ import { type WebSocket, WebSocketServer } from "ws";
 import { getContactName, type Message } from "../database.ts";
 import { subscribeInbound } from "../inbound-bus.ts";
 import { getNewMessagesCore, type NewMessagesResult, resolveStartCursor } from "../monitoring.ts";
+import { describeReplyTo } from "../reply-to.ts";
 import { StreamConnection } from "./connection.ts";
 import type { StreamScope, StreamTokenStore } from "./token.ts";
 
@@ -99,6 +100,7 @@ export function createStreamServer(deps: StreamServerDeps): Server {
         scope,
         readDelta,
         resolveSenderDisplay,
+        resolveReplyTo: describeReplyTo,
         transcribe,
         send: (frame) => {
           if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(frame));

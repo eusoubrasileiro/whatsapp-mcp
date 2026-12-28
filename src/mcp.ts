@@ -124,6 +124,7 @@ TABLE messages (
   id TEXT, chat_jid TEXT, sender TEXT, content TEXT, timestamp TEXT, is_from_me INTEGER,
   media_type TEXT, mimetype TEXT, media_key TEXT, direct_path TEXT, media_url TEXT,
   file_length INTEGER, file_sha256 TEXT, file_enc_sha256 TEXT, media_object_key TEXT,
+  edited_at TEXT, original_content TEXT, quoted_id TEXT, quoted_sender TEXT, quoted_text TEXT,
   PK(id, chat_jid), FK(chat_jid) REFERENCES chats(jid) ON DELETE CASCADE
 )
 TABLE contacts (jid TEXT PK, name TEXT, notify TEXT, phone_number TEXT)

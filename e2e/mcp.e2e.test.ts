@@ -22,6 +22,7 @@ const EXPECTED_TOOLS = [
   "list_chats",
   "list_contacts",
   "list_messages",
+  "list_unanswered",
   "list_webhooks",
   "logout",
   "mark_chat_read",

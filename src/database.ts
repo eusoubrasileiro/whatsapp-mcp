@@ -83,6 +83,13 @@ export type Message = {
   file_sha256?: string | null;
   file_enc_sha256?: string | null;
   media_object_key?: string | null;
+  /** `content` is an edited text; the text before the first edit is `original_content`. */
+  edited?: boolean;
+  original_content?: string | null;
+  // The message this one replies to
+  quoted_id?: string | null;
+  quoted_sender?: string | null;
+  quoted_text?: string | null;
 };
 
 let sqliteInstance: Database.Database | null = null;
@@ -394,6 +401,10 @@ export function storeChat(chat: Partial<Chat> & { jid: string }): void {
   }
 }
 
+/** True when the row already holds a newer text than the one being stored (a late replay). */
+const keepsEdit = sql`messages.edited_at IS NOT NULL
+  AND (excluded.edited_at IS NULL OR excluded.edited_at < messages.edited_at)`;
+
 export function storeMessage(message: Message): void {
   const db = getDb();
   try {
@@ -417,13 +428,23 @@ export function storeMessage(message: Message): void {
         fileLength: message.file_length ?? null,
         fileSha256: message.file_sha256 ?? null,
         fileEncSha256: message.file_enc_sha256 ?? null,
+        // An edit merged into the message carries the time of the edit.
+        editedAt: message.edited ? message.timestamp.toISOString() : null,
+        quotedId: message.quoted_id ?? null,
+        quotedSender: message.quoted_sender ?? null,
+        quotedText: message.quoted_text ?? null,
       })
       .onConflictDoUpdate({
         target: [schema.messages.id, schema.messages.chatJid],
         set: {
           sender,
-          content: message.content,
-          timestamp: message.timestamp.toISOString(),
+          content: sql`CASE WHEN ${keepsEdit} THEN messages.content ELSE excluded.content END`,
+          timestamp: sql`CASE WHEN excluded.edited_at IS NULL THEN excluded.timestamp ELSE messages.timestamp END`,
+          originalContent: sql`CASE WHEN excluded.edited_at IS NOT NULL AND messages.edited_at IS NULL THEN messages.content ELSE messages.original_content END`,
+          editedAt: sql`CASE WHEN ${keepsEdit} THEN messages.edited_at ELSE excluded.edited_at END`,
+          quotedId: sql`COALESCE(excluded.quoted_id, messages.quoted_id)`,
+          quotedSender: sql`COALESCE(excluded.quoted_sender, messages.quoted_sender)`,
+          quotedText: sql`COALESCE(excluded.quoted_text, messages.quoted_text)`,
           isFromMe: message.is_from_me,
           mediaType: sql`COALESCE(excluded.media_type, messages.media_type)`,
           mimetype: sql`COALESCE(excluded.mimetype, messages.mimetype)`,
@@ -473,6 +494,11 @@ function rowToMessage(row: any): Message {
     file_sha256: row.file_sha256 ?? null,
     file_enc_sha256: row.file_enc_sha256 ?? null,
     media_object_key: row.media_object_key ?? null,
+    edited: row.edited_at != null,
+    original_content: row.original_content ?? null,
+    quoted_id: row.quoted_id ?? null,
+    quoted_sender: row.quoted_sender ?? null,
+    quoted_text: row.quoted_text ?? null,
   };
 }
 
@@ -493,6 +519,11 @@ const messageColumns = {
   file_sha256: schema.messages.fileSha256,
   file_enc_sha256: schema.messages.fileEncSha256,
   media_object_key: schema.messages.mediaObjectKey,
+  edited_at: schema.messages.editedAt,
+  original_content: schema.messages.originalContent,
+  quoted_id: schema.messages.quotedId,
+  quoted_sender: schema.messages.quotedSender,
+  quoted_text: schema.messages.quotedText,
 };
 
 export function getMessages(chatJid: string, limit: number = 20, page: number = 0): Message[] {

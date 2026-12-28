@@ -25,6 +25,13 @@ export const messages = sqliteTable(
     fileSha256: text("file_sha256"), // base64-encoded hash
     fileEncSha256: text("file_enc_sha256"), // base64-encoded encrypted hash
     mediaObjectKey: text("media_object_key"), // S3/R2 object key after upload
+    // Edits: `content` holds the newest text
+    editedAt: text("edited_at"), // ISO string; null when never edited
+    originalContent: text("original_content"), // the text before the first edit
+    // Quoted reply: the message this one answers
+    quotedId: text("quoted_id"),
+    quotedSender: text("quoted_sender"),
+    quotedText: text("quoted_text"), // excerpt
   },
   (table) => {
     return [primaryKey({ columns: [table.id, table.chatJid] })];

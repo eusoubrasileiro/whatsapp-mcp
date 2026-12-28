@@ -59,10 +59,10 @@ describe("MCP tool registries", () => {
     expect(names).toEqual(["get_new_messages", "wait_for_messages", "follow_chat"]);
   });
 
-  it("chats registers list_chats and get_chat", () => {
+  it("chats registers list_chats, get_chat and list_unanswered", () => {
     const { registrar, names } = createStubRegistrar();
     registerChatsTools(registrar, deps());
-    expect(names).toEqual(["list_chats", "get_chat"]);
+    expect(names).toEqual(["list_chats", "get_chat", "list_unanswered"]);
   });
 
   it("groups registers get_group_info", () => {

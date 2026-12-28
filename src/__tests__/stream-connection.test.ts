@@ -131,4 +131,19 @@ describe("StreamConnection", () => {
     // The mid-drain wake causes exactly one extra empty re-scan, not a parallel drain.
     expect(calls).toBe(2);
   });
+
+  it("sends the message a reply answers with the frame", async () => {
+    const replyTo = { id: "q", sender_jid: null, sender_display: "Ana", excerpt: "Friday?" };
+    const { conn, sent } = makeConn(
+      [
+        { rowid: 1, m: msg({ id: "a", content: "yes", quoted_id: "q" }) },
+        { rowid: 2, m: msg({ id: "b", content: "plain" }) },
+      ],
+      { resolveReplyTo: (m: Message) => (m.quoted_id ? replyTo : null) },
+    );
+
+    await conn.drain();
+
+    expect(sent.map((f: any) => f.reply_to)).toEqual([replyTo, null]);
+  });
 });

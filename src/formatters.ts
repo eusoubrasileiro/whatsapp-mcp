@@ -8,6 +8,8 @@
  */
 
 import { type Chat as DbChat, type Message as DbMessage, getContactName } from "./database.ts";
+import type { UnansweredChat } from "./db/unanswered.ts";
+import { describeReplyTo } from "./reply-to.ts";
 
 export function formatDbMessageForJson(msg: DbMessage) {
   const contactName = msg.sender ? getContactName(msg.sender) : null;
@@ -23,7 +25,10 @@ export function formatDbMessageForJson(msg: DbMessage) {
     content: msg.content,
     timestamp: msg.timestamp.toISOString(),
     is_from_me: msg.is_from_me,
+    reply_to: describeReplyTo(msg),
   };
+
+  if (msg.edited) result.edited = true;
 
   if (msg.media_type) {
     result.media = {
@@ -52,5 +57,17 @@ export function formatDbChatForJson(chat: DbChat) {
       (chat.last_sender ? chat.last_sender.split("@")[0] : null) ??
       (chat.last_is_from_me ? "Me" : null),
     last_is_from_me: chat.last_is_from_me ?? null,
+  };
+}
+
+export function formatUnansweredForJson(chat: UnansweredChat) {
+  const { last_sender, ...rest } = chat;
+  return {
+    ...rest,
+    name: chat.name ?? chat.jid.split("@")[0],
+    is_group: chat.jid.endsWith("@g.us"),
+    last_sender_display: last_sender
+      ? (getContactName(last_sender) ?? last_sender.split("@")[0])
+      : null,
   };
 }
