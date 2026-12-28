@@ -19,6 +19,14 @@ const CHAT = "111@lid";
 const START = new Date("2026-12-28T12:00:00Z");
 const MINUTE = 60_000;
 const logger = pino({ level: "silent" });
+/** For waits on real work (ffmpeg), which is slow to start on a busy machine. */
+const SLOW = { timeout: 10_000 };
+/** Every queue and saver a test made, so none outlives its test. */
+const workers: { stop(): void; drain(): Promise<void> }[] = [];
+function tracked<T extends (typeof workers)[number]>(worker: T): T {
+  workers.push(worker);
+  return worker;
+}
 
 /** A real WAV of one silent second, so ffmpeg has something to read. */
 function wav(seconds = 1): Buffer {
@@ -76,7 +84,7 @@ function receive(id: string, over: Record<string, unknown> = {}, bytes = wav()) 
 const text = (id: string, chat = CHAT) => getMessageById(id, chat)?.media_text?.text ?? null;
 
 function queue(over: Partial<Parameters<typeof createAudioAutotranscribe>[0]> = {}) {
-  return createAudioAutotranscribe({ logger, maxHours: 40, now: () => clock, ...over });
+  return tracked(createAudioAutotranscribe({ logger, maxHours: 40, now: () => clock, ...over }));
 }
 
 beforeEach(() => {
@@ -97,40 +105,44 @@ beforeEach(() => {
   request = vi.fn(async () => transcript());
   vi.stubGlobal("fetch", request);
 });
-afterEach(() => {
+afterEach(async () => {
+  // Stopped first; then drain() only waits for what is under way, which still needs the stubs.
+  const made = workers.splice(0);
+  for (const worker of made) worker.stop();
+  await Promise.all(made.map((worker) => worker.drain()));
   vi.unstubAllGlobals();
   vi.useRealTimers();
   delete process.env.OPENROUTER_API_KEY;
   resetDatabase();
   resetStorageClient();
   resetInboundBus();
-});
+}, 30_000);
 
 describe("audios from people get their text by themselves", () => {
-  it("gives a person's audio its text without a tool call", async () => {
+  it("gives a person's audio its text without a tool call", { timeout: 30_000 }, async () => {
     const bytes = wav();
     receive("a", { saved: false }, bytes);
     stored.clear();
-    const saver = createMediaAutosave({
-      download: async () => ({ buffer: bytes, ext: "ogg" }),
-      logger,
-      maxBytes: 1_000_000,
-      isConnected: () => true,
-      freeBytes: async () => Number.POSITIVE_INFINITY,
-      now: () => clock,
-    });
+    const saver = tracked(
+      createMediaAutosave({
+        download: async () => ({ buffer: bytes, ext: "ogg" }),
+        logger,
+        maxBytes: 1_000_000,
+        isConnected: () => true,
+        freeBytes: async () => Number.POSITIVE_INFINITY,
+        now: () => clock,
+      }),
+    );
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const q = queue();
     saver.start();
     q.start();
     emitInbound({ id: "a", chat_jid: CHAT, is_from_me: false });
-    await vi.waitFor(() => expect(getMessageById("a", CHAT)?.media_object_key).toBeTruthy());
+    await vi.waitFor(() => expect(getMessageById("a", CHAT)?.media_object_key).toBeTruthy(), SLOW);
 
     vi.advanceTimersByTime(30_000);
 
-    await vi.waitFor(() => expect(text("a")).toBe("O orçamento ficou pronto"));
-    saver.stop();
-    q.stop();
+    await vi.waitFor(() => expect(text("a")).toBe("O orçamento ficou pronto"), SLOW);
   });
 
   it("takes sent and received, newest first, from every kind of person address", async () => {
