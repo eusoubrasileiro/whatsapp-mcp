@@ -1,6 +1,6 @@
 /** A made-up `GET /internal/media` answer, as an instance gives it. */
 export const CHAT_ID = "aaaaaaaaaaaaaaaaaaaaaa";
-export const OTHER_ID = "bbbbbbbbbbbbbbbbbbbbbb";
+const OTHER_ID = "bbbbbbbbbbbbbbbbbbbbbb";
 
 export function mediaAnswer(over: Record<string, unknown> = {}) {
   return {

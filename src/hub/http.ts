@@ -71,7 +71,7 @@ export function notFound(res: ServerResponse): void {
 }
 
 /** The request body as text, or `null` when it is longer than `limit` bytes. */
-function readBody(req: IncomingMessage, limit: number): Promise<string | null> {
+export function readBody(req: IncomingMessage, limit: number): Promise<string | null> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;

@@ -6,8 +6,10 @@ import {
   request,
   startHubHarness,
   TEST_COOKIE_KEY,
+  TEST_INSTANCE_SECRET,
   TEST_PIN,
 } from "./helpers/hub-harness.ts";
+import { CHAT_ID, mediaAnswer } from "./helpers/media-answer.ts";
 
 /** Everything an instance could say that the hub must never repeat. */
 const FULL_NUMBER = "5500000001234";
@@ -150,5 +152,61 @@ describe("what the hub never says", () => {
     expect(JSON.parse(status.body).instances[0].phone_last4).toBeNull();
     expect(longestSharedDigitRun(res.body + status.body, FULL_NUMBER)).toBeLessThanOrEqual(4);
     expect(res.body).toMatch(/data-role="digits" hidden><\/p>/);
+  });
+});
+
+describe("what the media routes never say", () => {
+  const jid = `${FULL_NUMBER}@s.whatsapp.net`;
+  const store = "http://rustfs-personal:9000/media";
+  const extras = { jid, phone: FULL_NUMBER, token: SECRETS.token, url: store };
+
+  it("passes on nothing the instance wrongly sends with a chat, a fact or the list", async () => {
+    const fake = await chatty("personal", "connected");
+    // Small numbers: a size full of zeros would look like digits of the phone number.
+    const chat = { ...mediaAnswer().chats[0], files: 1, bytes: 7 };
+    fake.setMediaAnswer(200, {
+      ...mediaAnswer({
+        ...extras,
+        saved: { files: 1, bytes: 1, ...extras },
+        transcription: { enabled: true, seconds: 1, max_seconds: 2 },
+      }),
+      chats: [
+        { ...chat, ...extras, last4: FULL_NUMBER },
+        { ...chat, name: jid, last4: FULL_NUMBER },
+        { ...chat, name: `Ana +55 00 0000-01234`, ...extras },
+      ],
+    });
+    fake.setSwitchAnswer(200, { id: CHAT_ID, save: false, ...extras });
+    hub = await startHubHarness({
+      instances: [{ label: "personal", baseUrl: fake.url }],
+      media: true,
+    });
+    await hub.poller.pollOnce();
+    const cookie = await hub.login();
+
+    const listed = await request(hub.url, "/_hub/media/personal.json", { cookie });
+    const switched = await request(hub.url, "/_hub/media/personal", {
+      method: "POST",
+      cookie,
+      headers: {
+        "content-type": "application/json",
+        "x-csrf-token": JSON.parse(listed.body).csrf,
+      },
+      body: JSON.stringify({ id: CHAT_ID, save: false }),
+    });
+    const responses = [
+      listed,
+      switched,
+      await request(hub.url, "/", { cookie }),
+      await request(hub.url, "/_hub/status.json", { cookie }),
+    ];
+
+    expect(responses.map((res) => res.status)).toEqual([200, 200, 200, 200]);
+    for (const res of responses) {
+      expect(longestSharedDigitRun(res.body, FULL_NUMBER)).toBeLessThanOrEqual(4);
+      for (const secret of [jid, SECRETS.token, store, "rustfs", TEST_INSTANCE_SECRET]) {
+        expect(res.body).not.toContain(secret);
+      }
+    }
   });
 });

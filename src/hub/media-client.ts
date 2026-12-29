@@ -8,14 +8,14 @@ import { callInstance, type InstanceAnswer } from "./instance-call.ts";
 
 /** How long each question may take: the card's facts, the list, a switch. */
 export const FACTS_TIMEOUT_MS = 5_000;
-export const LIST_TIMEOUT_MS = 10_000;
+const LIST_TIMEOUT_MS = 10_000;
 const SWITCH_TIMEOUT_MS = 10_000;
 
 export const CHAT_ID_PATTERN = /^[A-Za-z0-9_-]{22}$/;
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_NAME_CHARS = 80;
 
-export interface Chat {
+interface Chat {
   id: string;
   name: string | null;
   /** Only for a chat with no name. */
@@ -34,17 +34,14 @@ export interface MediaFacts {
   transcription: { enabled: boolean; seconds: number; max_seconds: number };
 }
 
-export interface MediaOverview extends MediaFacts {
+interface MediaOverview extends MediaFacts {
   autosave: boolean;
   chats: Chat[];
   truncated?: true;
 }
 
 /** `absent`: the number does not have the route. `failed`: it did not answer usefully. */
-export type MediaRead =
-  | { kind: "ok"; media: MediaOverview }
-  | { kind: "absent" }
-  | { kind: "failed" };
+type MediaRead = { kind: "ok"; media: MediaOverview } | { kind: "absent" } | { kind: "failed" };
 
 /** `unknown`: no such chat. `timeout`: the switch may or may not have happened. */
 export type SwitchOutcome = "ok" | "unknown" | "failed" | "timeout";

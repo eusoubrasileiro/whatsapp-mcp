@@ -5,7 +5,10 @@ import type { SendNtfy } from "../ntfy.ts";
 import type { AppsClient } from "./apps.ts";
 import { createAppsRoutes } from "./apps-routes.ts";
 import type { PinGate } from "./auth.ts";
+import { factsView } from "./facts.ts";
 import { clientAddress, notFound, pathOf, readForm, send, sendHtml } from "./http.ts";
+import type { MediaClient } from "./media-client.ts";
+import { createMediaRoutes } from "./media-routes.ts";
 import {
   mcpUrl,
   renderHubPage,
@@ -26,6 +29,8 @@ const QR_PATH = /^\/_hub\/qr\/([a-z0-9-]+)\.png$/;
 const UNLINK_PATH = /^\/_hub\/unlink\/([a-z0-9-]+)$/;
 const APPS_PATH = /^\/_hub\/apps\/([a-z0-9-]+)$/;
 const CONNECT_PATH = /^\/_hub\/connect\/([a-z0-9-]+)$/;
+const MEDIA_LIST_PATH = /^\/_hub\/media\/([a-z0-9-]+)\.json$/;
+const MEDIA_SWITCH_PATH = /^\/_hub\/media\/([a-z0-9-]+)$/;
 
 export interface HubListenerOptions {
   /** The cache the page is built from. Handlers never reach an instance themselves. */
@@ -44,6 +49,8 @@ export interface HubListenerOptions {
    * Without it the connected-apps page and the consent page do not exist (404).
    */
   apps?: AppsClient | null;
+  /** What a number saves, and the per-chat switch. Without it neither exists. */
+  media?: MediaClient | null;
   /** A push to the owner's phone when an app is allowed. Optional. */
   sendNtfy?: SendNtfy;
   /** The words of every page. Defaults to English. */
@@ -76,6 +83,36 @@ export function createHubListener(options: HubListenerOptions): RequestListener 
         t,
       })
     : null;
+
+  const media = options.media
+    ? createMediaRoutes({ client: options.media, gate, publicUrl })
+    : null;
+
+  /** The two media routes, or `null` when `path` is neither. */
+  function mediaRoute(
+    req: IncomingMessage,
+    res: ServerResponse,
+    path: string,
+  ): Promise<void> | void | null {
+    const list = req.method === "GET" ? MEDIA_LIST_PATH.exec(path) : null;
+    const change = req.method === "POST" ? MEDIA_SWITCH_PATH.exec(path) : null;
+    const label = (list ?? change)?.[1];
+    if (label === undefined) return null;
+    if (!media || !poller.views().some((view) => view.label === label)) return notFound(res);
+    return list ? media.list(req, res, label) : media.setSave(req, res, label);
+  }
+
+  function statusJson(res: ServerResponse): void {
+    const instances = poller
+      .views()
+      .map(({ apps_available: _apps, media_absent: _absent, facts, ...view }) => ({
+        ...view,
+        ...(facts ? { facts: factsView(facts, t) } : {}),
+        mcp_url: mcpUrl(publicUrl, view.label),
+      }));
+    const json = JSON.stringify({ instances });
+    send(res, 200, { "content-type": "application/json; charset=utf-8" }, json);
+  }
 
   async function login(req: IncomingMessage, res: ServerResponse, nonce: string): Promise<void> {
     const form = await readForm(req, res);
@@ -112,6 +149,7 @@ export function createHubListener(options: HubListenerOptions): RequestListener 
         publicUrl,
         canUnlink: unlink !== null,
         canManageApps: apps !== null,
+        canShowMedia: media !== null,
         t,
       }),
     );
@@ -229,17 +267,11 @@ export function createHubListener(options: HubListenerOptions): RequestListener 
       }
       return apps.apps(req, res, nonce, label);
     }
+    const answered = mediaRoute(req, res, path);
+    if (answered !== null) return answered;
     if (method !== "GET") return notFound(res);
 
-    if (path === "/_hub/status.json") {
-      const instances = poller.views().map(({ apps_available: _appsAvailable, ...view }) => ({
-        ...view,
-        mcp_url: mcpUrl(publicUrl, view.label),
-      }));
-      const json = JSON.stringify({ instances });
-      send(res, 200, { "content-type": "application/json; charset=utf-8" }, json);
-      return;
-    }
+    if (path === "/_hub/status.json") return statusJson(res);
     const qr = QR_PATH.exec(path);
     if (qr) {
       const png = poller.qrPng(qr[1]);

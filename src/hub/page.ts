@@ -1,10 +1,14 @@
+import { factsView } from "./facts.ts";
+import { mediaScript } from "./media-script.ts";
+import { renderMedia } from "./media-section.ts";
+import { clientScript } from "./page-script.ts";
 import type { InstanceView } from "./poller.ts";
 import { en, fill, type Strings } from "./strings.ts";
 import { STYLE } from "./style.ts";
+import { summarize } from "./summary.ts";
 import type { UnlinkOutcome } from "./unlink.ts";
 
-/** How often the page asks `/_hub/status.json` for the current picture. */
-export const PAGE_POLL_INTERVAL_MS = 2000;
+export { copyScript, PAGE_POLL_INTERVAL_MS } from "./page-script.ts";
 
 const ESCAPES: Record<string, string> = {
   "&": "&amp;",
@@ -111,6 +115,18 @@ ${connectSnippets(view.label, publicUrl, TOKEN_PLACEHOLDER, t)}
 </details>`;
 }
 
+/** The row of facts. Hidden while there is no reading; the page script fills it in later. */
+function renderFacts(view: InstanceView, t: Strings): string {
+  const facts = view.facts ? factsView(view.facts, t) : null;
+  const fact = (role: string, title: string, value: string | null | undefined) =>
+    `<div data-role="${role}-box"${value ? "" : " hidden"}><dt>${escapeHtml(title)}</dt><dd data-role="${role}">${escapeHtml(value ?? "")}</dd></div>`;
+  return `<dl class="facts" data-role="facts"${facts ? "" : " hidden"}>
+${fact("saved", t.facts.saved, facts?.saved)}
+${fact("not-saved", t.facts.notSaved, facts?.not_saved)}
+${fact("transcribed", t.facts.transcribed, facts?.transcribed)}
+</dl>`;
+}
+
 /** What every card needs besides its own view. */
 interface CardContext {
   target: string | null;
@@ -119,16 +135,19 @@ interface CardContext {
   canUnlink: boolean;
   /** Whether the hub can list a number's connected apps: the card then links to that page. */
   canManageApps: boolean;
+  /** Whether the hub can ask numbers about their media: facts and the Media section. */
+  canShowMedia: boolean;
   t: Strings;
 }
 
 function renderCard(
   view: InstanceView,
-  { target, publicUrl, canUnlink, canManageApps, t }: CardContext,
+  { target, publicUrl, canUnlink, canManageApps, canShowMedia, t }: CardContext,
 ): string {
   const showQr = view.state === "waiting_qr" && view.qr_rev !== null;
   const label = escapeHtml(view.label);
   const classes = view.label === target ? "card is-target" : "card";
+  const media = canShowMedia && !view.media_absent;
   return `<article class="${classes}" id="card-${label}" data-label="${label}" data-state="${view.state}"${view.label === target ? ' aria-current="location"' : ""}>
 <h2 class="label">${label}</h2>
 <p class="state" role="status">${icons()}<span data-role="state-text">${escapeHtml(stateText(view, t))}</span></p>
@@ -138,115 +157,14 @@ function renderCard(
 <p class="qr-help" data-role="qr-help">${escapeHtml(scanSentence(view, t))}</p>
 <div class="qr-frame"><img class="qr-img" data-role="qr-img" width="512" height="512" alt="${escapeHtml(fill(t.scan.imageAlt, { label: view.label }))}"${showQr ? ` src="${escapeHtml(qrUrl(view))}"` : ""}></div>
 </div>
+${media ? renderFacts(view, t) : ""}
+<div class="more">
+${media ? renderMedia(view.label, t) : ""}
 ${renderConnect(view, publicUrl, t)}
 ${canManageApps && view.apps_available ? `<a class="apps-link" href="/_hub/apps/${label}">${escapeHtml(t.apps.open)}</a>` : ""}
 ${canUnlink ? `<a class="unlink-link" href="/_hub/unlink/${label}">${escapeHtml(t.unlink.open)}</a>` : ""}
+</div>
 </article>`;
-}
-
-/** Copies a snippet when its button is pressed. Plain ES5; needs `T.connect` in scope. */
-const COPY_HANDLER = `function say(button, text) {
-  button.textContent = text;
-  clearTimeout(button.resetTimer);
-  button.resetTimer = setTimeout(function () { button.textContent = T.connect.copy; }, 2000);
-}
-function selectText(node) {
-  var range = document.createRange();
-  range.selectNodeContents(node);
-  var selection = window.getSelection();
-  selection.removeAllRanges();
-  selection.addRange(range);
-}
-document.addEventListener("click", function (event) {
-  var button = event.target && event.target.closest ? event.target.closest("[data-copy]") : null;
-  var source = button && document.getElementById(button.getAttribute("data-copy"));
-  if (!source) return;
-  var fallback = function () { selectText(source); say(button, T.connect.selected); };
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(source.textContent).then(function () { say(button, T.connect.copied); }, fallback);
-  } else {
-    fallback();
-  }
-});`;
-
-/** The copy buttons alone, for a page that does not poll. */
-export function copyScript(t: Strings): string {
-  const words = JSON.stringify({
-    connect: { copy: t.connect.copy, copied: t.connect.copied, selected: t.connect.selected },
-  }).replace(/</g, "\\u003c");
-  return `(function () {
-var T = ${words};
-${COPY_HANDLER}
-})();`;
-}
-
-/** The page's own script: patches the cards from `/_hub/status.json`. Plain ES5, no dependencies. */
-function clientScript(t: Strings): string {
-  const words = JSON.stringify({
-    states: t.states,
-    durations: t.durations,
-    numberEnding: t.numberEnding,
-    scan: t.scan,
-    connect: { copy: t.connect.copy, copied: t.connect.copied, selected: t.connect.selected },
-  }).replace(/</g, "\\u003c");
-  return `(function () {
-var T = ${words};
-var INTERVAL = ${PAGE_POLL_INTERVAL_MS};
-var cards = {};
-document.querySelectorAll(".card").forEach(function (c) { cards[c.dataset.label] = c; });
-function fill(tpl, v) { return tpl.replace(/\\{(\\w+)\\}/g, function (m, k) { return k in v ? v[k] : m; }); }
-function duration(s) {
-  if (s < 60) return T.durations.lessThanMinute;
-  var m = Math.floor(s / 60);
-  if (m < 60) return fill(T.durations.minutes, { n: m });
-  return fill(T.durations.hoursMinutes, { h: Math.floor(m / 60), m: m % 60 });
-}
-function stateText(v) {
-  return v.state === "down" ? fill(T.states.down, { duration: duration(v.down_for_s || 0) }) : T.states[v.state];
-}
-function part(card, role) { return card.querySelector('[data-role="' + role + '"]'); }
-function patch(card, v) {
-  card.dataset.state = v.state;
-  part(card, "state-text").textContent = stateText(v);
-  var desc = part(card, "desc");
-  desc.textContent = v.description || "";
-  desc.hidden = !v.description;
-  var digits = part(card, "digits");
-  digits.textContent = v.phone_last4 ? fill(T.numberEnding, { last4: v.phone_last4 }) : "";
-  digits.hidden = !v.phone_last4;
-  var show = v.state === "waiting_qr" && !!v.qr_rev;
-  part(card, "qr").hidden = !show;
-  if (!show) return;
-  part(card, "qr-help").textContent = fill(v.phone_last4 ? T.scan.withDigits : T.scan.withoutDigits, { label: v.label, last4: v.phone_last4 || "" });
-  var img = part(card, "qr-img");
-  var src = "/_hub/qr/" + v.label + ".png?rev=" + v.qr_rev;
-  if (img.getAttribute("src") !== src) img.setAttribute("src", src);
-}
-${COPY_HANDLER}
-var busy = false;
-var offline = document.getElementById("offline");
-function poll() {
-  if (busy || document.hidden) return;
-  busy = true;
-  fetch("/_hub/status.json", { cache: "no-store", credentials: "same-origin" })
-    .then(function (r) {
-      if (r.status === 401) { location.reload(); return null; }
-      if (!r.ok) throw new Error("status " + r.status);
-      return r.json();
-    })
-    .then(function (d) {
-      if (!d) return;
-      offline.hidden = true;
-      d.instances.forEach(function (v) { if (cards[v.label]) patch(cards[v.label], v); });
-    })
-    .catch(function () { offline.hidden = false; })
-    .then(function () { busy = false; });
-}
-setInterval(poll, INTERVAL);
-document.addEventListener("visibilitychange", poll);
-var target = document.querySelector(".is-target");
-if (target) target.scrollIntoView({ block: "start" });
-})();`;
 }
 
 export function document(options: {
@@ -293,6 +211,8 @@ export interface HubPageOptions {
   canUnlink?: boolean;
   /** Show "connected apps" on every card. Only when the hub holds the instances' secret. */
   canManageApps?: boolean;
+  /** Show the media facts and section. Only when the hub holds the instances' secret. */
+  canShowMedia?: boolean;
   t?: Strings;
 }
 
@@ -306,10 +226,17 @@ export function renderHubPage(options: HubPageOptions): string {
     publicUrl: options.publicUrl,
     canUnlink: options.canUnlink ?? false,
     canManageApps: options.canManageApps ?? false,
+    canShowMedia: options.canShowMedia ?? false,
     t,
   };
+  const summary = summarize(options.views, t);
+  const sentence = escapeHtml(summary.text);
+  const top = summary.label
+    ? `<a href="#card-${escapeHtml(summary.label)}">${sentence}</a>`
+    : sentence;
   const body = `<div class="wrap">
 <header class="top"><h1>${escapeHtml(t.title)}</h1><p class="live">${escapeHtml(t.liveNote)}</p></header>
+<p class="summary" id="summary">${top}</p>
 <p class="offline" id="offline" role="alert" hidden>${escapeHtml(t.offline)}</p>
 ${notice}
 <main class="cards">
@@ -321,7 +248,7 @@ ${options.views.map((view) => renderCard(view, card)).join("\n")}
     lang: t.htmlLang,
     title: t.title,
     body,
-    script: clientScript(t),
+    script: card.canShowMedia ? `${clientScript(t)}\n${mediaScript(t)}` : clientScript(t),
   });
 }
 
