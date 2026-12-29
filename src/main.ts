@@ -8,6 +8,7 @@ import { resolvePublicQrUrl } from "./connection-notifier.ts";
 import { ConnectionWatchdog, readWatchdogEnv } from "./connection-watchdog.ts";
 import { closeDatabase } from "./database.ts";
 import { createMediaAutosave, type MediaAutosave, readMediaAutosaveEnv } from "./media-autosave.ts";
+import { sweepMediaTmp } from "./media-fetch.ts";
 import { createNtfy, resolveNtfyConfig } from "./ntfy.ts";
 import { createAppLoggers, startServers } from "./server-startup.ts";
 import { createFileWatchdogStore } from "./watchdog-store.ts";
@@ -37,6 +38,9 @@ let autotranscribe: AudioAutotranscribe | null = null;
 
 async function main() {
   mcpLogger.info("Starting WhatsApp MCP Server...");
+
+  // Before the servers: nothing can be downloading yet.
+  await sweepMediaTmp(mcpLogger);
 
   try {
     // Database, webhook registry, S3 bucket, then the MCP server (handshake first), then the

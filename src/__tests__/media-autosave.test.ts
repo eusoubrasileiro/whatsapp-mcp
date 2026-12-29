@@ -1,4 +1,6 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { chmod, mkdir, stat, writeFile } from "node:fs/promises";
+import path from "node:path";
 import pino from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -6,8 +8,9 @@ import { executeDownloadMedia } from "../actions.ts";
 import { getMessageById, initializeDatabase, resetDatabase, storeMessage } from "../database.ts";
 import { emitInbound, listenerCount, resetInboundBus } from "../inbound-bus.ts";
 import { createMediaAutosave, readMediaAutosaveEnv } from "../media-autosave.ts";
-import { fetchMedia } from "../media-fetch.ts";
+import { fetchMedia, sweepMediaTmp } from "../media-fetch.ts";
 import { resetStorageClient, setStorageClient } from "../storage.ts";
+import { memoryStore, tempData, writes } from "./helpers/media.ts";
 
 const { downloadMedia } = vi.hoisted(() => ({ downloadMedia: vi.fn() }));
 vi.mock("../whatsapp.ts", () => ({ downloadMedia, socketState: { socket: null } }));
@@ -19,8 +22,8 @@ const logger = pino({ level: "silent" });
 const http = (statusCode: number) =>
   Object.assign(new Error(`HTTP ${statusCode}`), { output: { statusCode } });
 
-let stored: Map<string, Buffer>;
-let storeDown: boolean;
+let store: ReturnType<typeof memoryStore>;
+let data: ReturnType<typeof tempData>;
 
 function receive(id: string, over: Record<string, unknown> = {}) {
   storeMessage({
@@ -59,25 +62,17 @@ let clock: Date;
 beforeEach(() => {
   initializeDatabase(":memory:");
   clock = NOW;
-  stored = new Map();
-  storeDown = false;
+  data = tempData();
+  store = memoryStore();
   downloadMedia.mockReset();
-  downloadMedia.mockImplementation(async () => ({
-    buffer: BYTES,
-    mimetype: "audio/ogg",
-    ext: "ogg",
-  }));
-  setStorageClient({
-    putObject: async (_bucket: string, key: string, data: Buffer) => {
-      if (storeDown) throw new Error("store is down");
-      stored.set(key, data);
-    },
-  } as never);
+  downloadMedia.mockImplementation(writes(BYTES));
+  setStorageClient(store.client);
 });
 afterEach(() => {
   resetDatabase();
   resetStorageClient();
   resetInboundBus();
+  data.remove();
 });
 
 describe("saving media as it arrives", () => {
@@ -90,7 +85,7 @@ describe("saving media as it arrives", () => {
 
     expect(asked()).toEqual(["new", "mine", "old"]);
     expect(downloadMedia.mock.calls.every(([p]) => p.askPhone === false)).toBe(true);
-    expect(stored.get(savedKey("new")!)).toEqual(BYTES);
+    expect(store.objects.get(savedKey("new")!)).toEqual(BYTES);
     expect(savedKey("mine")).not.toBeNull();
     expect(savedKey("old")).not.toBeNull();
   });
@@ -173,15 +168,12 @@ describe("saving media as it arrives", () => {
   });
 
   it("does not store a file whose bytes are not the ones WhatsApp described", async () => {
-    downloadMedia.mockResolvedValueOnce({
-      buffer: BYTES.subarray(0, 3),
-      mimetype: "x",
-      ext: "ogg",
-    });
+    downloadMedia.mockImplementationOnce(writes(BYTES.subarray(0, 3)));
     receive("cut");
     const s = saver();
     await s.drain();
-    expect(stored.size).toBe(0);
+    expect(store.objects.size).toBe(0);
+    expect(await data.leftovers()).toEqual([]);
     clock = new Date(NOW.getTime() + 61_000);
     await s.drain();
     expect(savedKey("cut")).not.toBeNull();
@@ -210,13 +202,13 @@ describe("saving media as it arrives", () => {
   });
 
   it("does not download the whole backlog while the store is down", async () => {
-    storeDown = true;
+    store.faults.down = true;
     receive("a");
     receive("b");
     const s = saver();
     await s.drain();
     expect(asked()).toHaveLength(1);
-    storeDown = false;
+    store.faults.down = false;
     clock = new Date(NOW.getTime() + 61_000);
     await s.drain();
     expect([savedKey("a"), savedKey("b")]).not.toContain(null);
@@ -261,24 +253,142 @@ describe("one download for everybody", () => {
       store: true,
       askPhone: false,
     });
-    const tool = fetchMedia(msg, { download: downloadMedia, logger, store: true });
+    const tool = fetchMedia(msg, {
+      download: downloadMedia,
+      logger,
+      store: true,
+      bytes: () => true,
+    });
     await expect(quiet).rejects.toThrow("410");
     expect((await tool).buffer).toEqual(BYTES);
+    expect(await data.leftovers()).toEqual([]);
   });
 
   it("gives the bytes to a transcription even when the store is down, but download_media reports it", async () => {
-    storeDown = true;
+    store.faults.down = true;
     receive("a");
     const got = await fetchMedia(getMessageById("a", CHAT)!, {
       download: downloadMedia,
       logger,
       store: true,
+      bytes: () => true,
     });
     expect(got.buffer).toEqual(BYTES);
     expect(got.stored).toBeNull();
     await expect(
       executeDownloadMedia(logger, { message_id: "a", chat_jid: CHAT, transcribe: false }),
     ).rejects.toThrow("store is down");
+  });
+});
+
+describe("through a temporary file", () => {
+  const big = randomBytes(20 * 1024 * 1024);
+  const bigMessage = {
+    file_length: big.length,
+    file_sha256: createHash("sha256").update(big).digest("base64"),
+  };
+  const save = () => saver({ maxBytes: big.length }).drain();
+
+  it("sends a large file in parts and leaves no temporary file", async () => {
+    downloadMedia.mockImplementation(writes(big));
+    receive("big", bigMessage);
+    await save();
+    expect(store.objects.get(savedKey("big")!)?.equals(big)).toBe(true);
+    expect(await data.leftovers()).toEqual([]);
+  });
+
+  it("leaves no object and no unfinished parts when the upload is cut", async () => {
+    downloadMedia.mockImplementation(writes(big));
+    store.faults.cutAtPart = 2;
+    receive("big", bigMessage);
+    await save();
+    expect([...store.objects, ...store.unfinished]).toEqual([]);
+    expect(savedKey("big")).toBeNull();
+    expect(await data.leftovers()).toEqual([]);
+  });
+
+  it.each([
+    ["the download is cut", new Error("cut")],
+    ["WhatsApp no longer has the file", http(410)],
+  ])("leaves no temporary file when %s", async (_name, error) => {
+    downloadMedia.mockImplementation(async (request) => {
+      await writeFile(request.path, "half");
+      throw error;
+    });
+    receive("a");
+    await saver().drain();
+    expect(await data.leftovers()).toEqual([]);
+    expect(store.objects.size).toBe(0);
+  });
+
+  it("downloads into a directory only the server can read", async () => {
+    downloadMedia.mockImplementation(async (request) => {
+      expect(path.dirname(request.path)).toBe(path.join(data.dir, "tmp-media"));
+      expect((await stat(path.dirname(request.path))).mode & 0o777).toBe(0o700);
+      return writes(BYTES)(request);
+    });
+    receive("a");
+    await saver().drain();
+    expect(savedKey("a")).not.toBeNull();
+  });
+
+  it("sweeps what a restart left behind", async () => {
+    await mkdir(path.join(data.dir, "tmp-media"));
+    await writeFile(path.join(data.dir, "tmp-media", "old.partial"), "x");
+    await sweepMediaTmp(logger);
+    expect(await data.leftovers()).toEqual([]);
+  });
+
+  it("fails each save with a clear error when the directory cannot be written", async () => {
+    await chmod(data.dir, 0o500);
+    const warn = vi.fn();
+    receive("a");
+    await sweepMediaTmp({ error: vi.fn() } as never);
+    await saver({ logger: { warn } as never }).drain();
+    await chmod(data.dir, 0o700);
+    expect(warn.mock.calls[0]?.[0].err.message).toMatch(/tmp-media is not writable/);
+    expect(downloadMedia).not.toHaveBeenCalled();
+  });
+
+  it("shares one download between the autosaver, download_media and transcription", async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    downloadMedia.mockImplementation(async (request) => {
+      await held;
+      return writes(BYTES)(request);
+    });
+    receive("a");
+    const msg = getMessageById("a", CHAT)!;
+    const autosave = saver().drain();
+    const tool = executeDownloadMedia(logger, {
+      message_id: "a",
+      chat_jid: CHAT,
+      transcribe: false,
+    });
+    const transcription = fetchMedia(msg, {
+      download: downloadMedia,
+      logger,
+      store: true,
+      bytes: () => true,
+    });
+    release();
+    await Promise.all([autosave, tool]);
+    expect((await transcription).buffer).toEqual(BYTES);
+    expect(downloadMedia).toHaveBeenCalledTimes(1);
+    expect(store.objects.size).toBe(1);
+    expect(await data.leftovers()).toEqual([]);
+  });
+
+  it("never stores a file with a wrong hash, whoever asks for it", async () => {
+    downloadMedia.mockImplementation(writes(Buffer.from("other bytes")));
+    receive("a");
+    await expect(
+      executeDownloadMedia(logger, { message_id: "a", chat_jid: CHAT, transcribe: false }),
+    ).rejects.toThrow("does not match its hash");
+    expect(store.objects.size).toBe(0);
+    expect(await data.leftovers()).toEqual([]);
   });
 });
 

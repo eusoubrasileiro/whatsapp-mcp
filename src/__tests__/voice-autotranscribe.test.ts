@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import type { Readable } from "node:stream";
+import { buffer } from "node:stream/consumers";
 import pino from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,6 +16,7 @@ import { emitInbound, resetInboundBus } from "../inbound-bus.ts";
 import { createMediaAutosave } from "../media-autosave.ts";
 import { transcribeOnce } from "../media-text.ts";
 import { resetStorageClient, setStorageClient } from "../storage.ts";
+import { tempData, writes } from "./helpers/media.ts";
 
 const CHAT = "111@lid";
 const START = new Date("2026-12-28T12:00:00Z");
@@ -87,14 +90,18 @@ function queue(over: Partial<Parameters<typeof createAudioAutotranscribe>[0]> = 
   return tracked(createAudioAutotranscribe({ logger, maxHours: 40, now: () => clock, ...over }));
 }
 
+let data: ReturnType<typeof tempData>;
+
 beforeEach(() => {
+  data = tempData();
   initializeDatabase(":memory:");
   clock = START;
   stored = new Map();
   storeError = null;
   process.env.OPENROUTER_API_KEY = "test-key";
   setStorageClient({
-    putObject: async (_bucket: string, key: string, data: Buffer) => stored.set(key, data),
+    putObject: async (_bucket: string, key: string, data: Readable) =>
+      stored.set(key, await buffer(data)),
     getObject: async (_bucket: string, key: string) => {
       if (storeError) throw storeError;
       const file = stored.get(key);
@@ -116,6 +123,7 @@ afterEach(async () => {
   resetDatabase();
   resetStorageClient();
   resetInboundBus();
+  data.remove();
 }, 30_000);
 
 describe("audios from people get their text by themselves", () => {
@@ -125,7 +133,7 @@ describe("audios from people get their text by themselves", () => {
     stored.clear();
     const saver = tracked(
       createMediaAutosave({
-        download: async () => ({ buffer: bytes, ext: "ogg" }),
+        download: writes(bytes),
         logger,
         maxBytes: 1_000_000,
         isConnected: () => true,
