@@ -112,21 +112,6 @@ describe("sendTextMessage", () => {
     expect(result.success).toBe(true);
     expect(result.errorKind).toBeUndefined();
   });
-
-  it("reports a thrown non-Error as its text", async () => {
-    const socket = createMockSocket();
-    socket.sendMessage.mockRejectedValue("socket hang up");
-
-    const result = await sendTextMessage(
-      socket,
-      "5511999999999@s.whatsapp.net",
-      "Hello",
-      mockLogger,
-    );
-
-    expect(result.success).toBe(false);
-    expect(result.error).toBe("socket hang up");
-  });
 });
 
 describe("sendMediaMessage", () => {
@@ -302,19 +287,29 @@ describe("sendMediaMessage", () => {
     expect(result.success).toBe(false);
     expect(result.errorKind).toBe("permanent");
   });
+});
 
-  it("reports a thrown non-Error as its text", async () => {
-    const socket = createMockSocket();
-    socket.sendMessage.mockRejectedValue("socket hang up");
+it.each([
+  [
+    "sendTextMessage",
+    (s: any) => sendTextMessage(s, "5511999999999@s.whatsapp.net", "Hi", mockLogger),
+  ],
+  [
+    "sendMediaMessage",
+    (s: any) =>
+      sendMediaMessage(
+        s,
+        "5511999999999@s.whatsapp.net",
+        { buffer: Buffer.from("x"), type: "image" },
+        mockLogger,
+      ),
+  ],
+])("%s reports a thrown non-Error as its text", async (_name, send) => {
+  const socket = createMockSocket();
+  socket.sendMessage.mockRejectedValue("socket hang up");
 
-    const result = await sendMediaMessage(
-      socket,
-      "5511999999999@s.whatsapp.net",
-      { buffer: Buffer.from("x"), type: "image" },
-      mockLogger,
-    );
+  const result = await send(socket);
 
-    expect(result.success).toBe(false);
-    expect(result.error).toBe("socket hang up");
-  });
+  expect(result.success).toBe(false);
+  expect(result.error).toBe("socket hang up");
 });
