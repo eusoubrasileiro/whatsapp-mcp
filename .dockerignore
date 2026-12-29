@@ -12,3 +12,8 @@ wa-logs.txt
 README.md
 CLAUDE.md
 mcp-example.json
+.claude
+coverage
+.quality-gate
+dist
+deploy/.env*
