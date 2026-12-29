@@ -2,10 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   type BaileysClientConfig,
-  downloadMedia as baileysDownloadMedia,
   type ConnectionState,
   type DownloadMediaParams,
-  type MediaRefreshAdapter,
+  downloadMediaToFile,
   makeLidResolver,
   mimetypeToExtension,
   normalizeJid,
@@ -33,7 +32,7 @@ import {
 import { applyMessageEdit } from "./db/message-edits.ts";
 import { readNonNegativeNumber } from "./env-config.ts";
 import { emitInbound } from "./inbound-bus.ts";
-import { type FetchableMedia, fetchMedia, type MediaDownloadRequest } from "./media-fetch.ts";
+import { type FetchableMedia, fetchMedia, type MediaDownloader } from "./media-fetch.ts";
 import { assertMimeForType, resolveMediaInput } from "./media-input.ts";
 import { transcribeOnce } from "./media-text.ts";
 import { readMessageEdit } from "./message-edit.ts";
@@ -485,8 +484,10 @@ export async function transcribeMediaMessage(
   if (!msg.media_key || !msg.direct_path || !msg.media_type) return null;
   try {
     const store = process.env.S3_ENABLED === "true";
-    const bytes = async () =>
-      (await fetchMedia(msg, { download: downloadMedia, logger, store })).buffer;
+    const bytes = async () => {
+      const options = { download: downloadMedia, logger, store, bytes: () => true };
+      return (await fetchMedia(msg, options)).buffer as Buffer;
+    };
     return (await transcribeOnce(msg, bytes, logger)).text;
   } catch (err) {
     logger.warn({ err, msgId: msg.id }, "media transcription failed");
@@ -494,16 +495,9 @@ export async function transcribeMediaMessage(
   }
 }
 
-/** Reports the failed download as it is, instead of asking the phone for a new copy. */
-const neverAskPhone: MediaRefreshAdapter = {
-  refreshAndRetry: async (_message, { originalError }) => {
-    throw originalError;
-  },
-};
-
 export async function downloadMedia(
-  params: MediaDownloadRequest,
-): Promise<{ buffer: Buffer; mimetype: string; ext: string }> {
+  params: Parameters<MediaDownloader>[0],
+): Promise<{ ext: string }> {
   const {
     logger,
     mediaKey,
@@ -515,6 +509,7 @@ export async function downloadMedia(
     messageId,
     fromMe,
     askPhone = true,
+    path: target,
   } = params;
 
   return downloadLimit(async () => {
@@ -535,17 +530,14 @@ export async function downloadMedia(
       fromMe,
     };
 
-    const buffer = await baileysDownloadMedia(
-      sock,
-      downloadParams,
-      logger,
-      askPhone ? undefined : neverAskPhone,
-    );
-    const resolvedMimetype = mimetype ?? "application/octet-stream";
+    const { bytes } = await downloadMediaToFile(sock, downloadParams, logger, {
+      path: target,
+      askPhone,
+    });
     const ext = (mimetype && mimetypeToExtension[mimetype]) || "bin";
 
-    logger.info({ messageId, size: buffer.length, ext }, "Media downloaded successfully");
+    logger.info({ messageId, size: bytes, ext }, "Media downloaded successfully");
 
-    return { buffer, mimetype: resolvedMimetype, ext };
+    return { ext };
   });
 }

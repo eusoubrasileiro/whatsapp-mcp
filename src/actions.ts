@@ -91,6 +91,8 @@ export async function executeDownloadMedia(waLogger: Logger, params: DownloadMed
 
   // Fetch bytes — from S3 cache if available, else re-download from WhatsApp.
   let bytes: () => Promise<Buffer>;
+  // Set only for a file that was downloaded here and read into memory.
+  let downloaded: Buffer | undefined;
   let ext: string;
   let url: string;
   let cached: boolean;
@@ -128,13 +130,20 @@ export async function executeDownloadMedia(waLogger: Logger, params: DownloadMed
       return { content: [linkBlock, textBlock] };
     }
   } else {
+    const inline = mimetype.startsWith("image/") || mimetype.startsWith("audio/");
     const fetched = await fetchMedia(message, {
       download: downloadMedia,
       logger: waLogger,
       store: true,
+      // The declared length is the sender's word, so the file's own size is checked too.
+      bytes: (size) =>
+        shouldTranscribe ||
+        shouldDescribe ||
+        (inline && fileLength < MEDIA_INLINE_MAX_BYTES && size < MEDIA_INLINE_MAX_BYTES),
     });
     if (!fetched.stored) throw fetched.storeError;
-    bytes = async () => fetched.buffer;
+    bytes = async () => fetched.buffer as Buffer;
+    downloaded = fetched.buffer;
     ext = fetched.ext;
     url = fetched.stored.url;
     cached = false;
@@ -188,13 +197,13 @@ export async function executeDownloadMedia(waLogger: Logger, params: DownloadMed
     };
   }
 
-  if (mimetype.startsWith("image/") && fileLength < MEDIA_INLINE_MAX_BYTES) {
-    const img = await imageContent({ buffer: await bytes() });
+  if (mimetype.startsWith("image/") && downloaded) {
+    const img = await imageContent({ buffer: downloaded });
     return { content: [img, resLink, textBlock] };
   }
 
-  if (mimetype.startsWith("audio/") && fileLength < MEDIA_INLINE_MAX_BYTES) {
-    const aud = await audioContent({ buffer: await bytes() });
+  if (mimetype.startsWith("audio/") && downloaded) {
+    const aud = await audioContent({ buffer: downloaded });
     return { content: [aud, resLink, textBlock] };
   }
 

@@ -1,14 +1,47 @@
 import { randomUUID } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { type FileHandle, open } from "node:fs/promises";
+import http from "node:http";
+import https from "node:https";
+import type { Readable } from "node:stream";
 import * as Minio from "minio";
+
+const PART_BYTES = 8 * 1024 * 1024;
+/** A store request that moves no byte for this long is given up. */
+const STALL_MS = 60_000;
+/** Time limit for the upload of one file. */
+const UPLOAD_TIMEOUT_MS = 2 * 60 * 60_000;
 
 export interface MediaStorageClient {
   putObject(
     bucket: string,
     key: string,
-    data: Buffer,
+    data: Buffer | Readable,
     size?: number,
     metadata?: Record<string, string>,
   ): Promise<unknown>;
+  initiateNewMultipartUpload(
+    bucket: string,
+    key: string,
+    headers: Record<string, string>,
+  ): Promise<string>;
+  uploadPart(
+    part: {
+      bucketName: string;
+      objectName: string;
+      uploadID: string;
+      partNumber: number;
+      headers: Record<string, string | number>;
+    },
+    payload: Buffer,
+  ): Promise<{ etag: string; part: number }>;
+  completeMultipartUpload(
+    bucket: string,
+    key: string,
+    uploadId: string,
+    parts: { part: number; etag: string }[],
+  ): Promise<unknown>;
+  abortMultipartUpload(bucket: string, key: string, uploadId: string): Promise<void>;
   bucketExists(bucket: string): Promise<boolean>;
   makeBucket(bucket: string, region?: string): Promise<void>;
   setBucketPolicy(bucket: string, policy: string): Promise<void>;
@@ -37,10 +70,20 @@ function getBucket(): string {
 
 function getClient(): MediaStorageClient {
   if (_client) return _client;
+  const useSSL = parseBoolEnv(process.env.S3_USE_SSL, false);
+  const transport = useSSL ? https : http;
   _client = new Minio.Client({
+    transport: {
+      request: ((...args: Parameters<typeof http.request>) => {
+        const request = transport.request(...args);
+        return request.setTimeout(STALL_MS, () =>
+          request.destroy(new Error("The media store stopped answering")),
+        );
+      }) as typeof http.request,
+    },
     endPoint: process.env.S3_ENDPOINT ?? "localhost",
     port: Number(process.env.S3_PORT ?? 9000),
-    useSSL: parseBoolEnv(process.env.S3_USE_SSL, false),
+    useSSL,
     accessKey: process.env.S3_ACCESS_KEY ?? "minioadmin",
     secretKey: process.env.S3_SECRET_KEY ?? "minioadmin",
   });
@@ -62,17 +105,86 @@ export async function putMedia(params: {
   messageId: string;
   ext: string;
   mimetype: string;
-  buffer: Buffer;
+  /** The file to store. It is read in pieces, never whole. */
+  path: string;
 }): Promise<{ key: string; url: string }> {
-  const { chatJid, messageId, ext, mimetype, buffer } = params;
+  const { chatJid, messageId, ext, mimetype, path } = params;
   const tenantId = params.tenantId ?? process.env.TENANT_ID ?? "default";
   const bucket = getBucket();
   const sanitizedJid = chatJid.replace(/[^a-zA-Z0-9@._-]/g, "_");
   const key = `t/${tenantId}/${sanitizedJid}/${messageId}.${ext}`;
 
-  await getClient().putObject(bucket, key, buffer, buffer.length, { "Content-Type": mimetype });
+  const file = await open(path, "r");
+  try {
+    await putFile(bucket, key, file, path, { "Content-Type": mimetype });
+  } finally {
+    await file.close();
+  }
 
   return { key, url: publicUrlFor(key) };
+}
+
+/**
+ * One request for a file of one part, else a multipart upload, one part at a time. A multipart
+ * upload that fails is aborted, so it leaves neither an object nor parts. (The client's own
+ * stream upload does not abort.)
+ */
+async function putFile(
+  bucket: string,
+  key: string,
+  file: FileHandle,
+  path: string,
+  metadata: Record<string, string>,
+): Promise<void> {
+  const client = getClient();
+  const { size } = await file.stat();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooLong = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error("The upload took too long")), UPLOAD_TIMEOUT_MS);
+  });
+  const inTime = <T>(work: Promise<T>): Promise<T> => Promise.race([work, tooLong]);
+
+  try {
+    if (size <= PART_BYTES) {
+      const body = createReadStream(path);
+      try {
+        await inTime(client.putObject(bucket, key, body, size, metadata));
+      } finally {
+        body.destroy();
+      }
+      return;
+    }
+    const uploadID = await inTime(client.initiateNewMultipartUpload(bucket, key, metadata));
+    try {
+      const buffer = Buffer.alloc(PART_BYTES);
+      const parts: { part: number; etag: string }[] = [];
+      for (let offset = 0; offset < size; offset += PART_BYTES) {
+        const length = Math.min(PART_BYTES, size - offset);
+        const { bytesRead } = await file.read(buffer, 0, length, offset);
+        if (bytesRead !== length) throw new Error("The file changed while it was being stored");
+        const { etag, part } = await inTime(
+          client.uploadPart(
+            {
+              bucketName: bucket,
+              objectName: key,
+              uploadID,
+              partNumber: parts.length + 1,
+              headers: { "Content-Length": length },
+            },
+            buffer.subarray(0, length),
+          ),
+        );
+        parts.push({ part, etag });
+      }
+      await inTime(client.completeMultipartUpload(bucket, key, uploadID, parts));
+    } catch (err) {
+      // A store that is gone cannot be told; the upload's own error is the one to report.
+      await client.abortMultipartUpload(bucket, key, uploadID).catch(() => {});
+      throw err;
+    }
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**

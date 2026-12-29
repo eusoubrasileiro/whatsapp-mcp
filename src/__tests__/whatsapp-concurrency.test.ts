@@ -8,7 +8,7 @@ vi.mock("@amiticia/baileys-client", async (importOriginal) => {
   return {
     ...actual,
     startConnection: vi.fn(),
-    downloadMedia: vi.fn(),
+    downloadMediaToFile: vi.fn(),
     mimetypeToExtension: { "image/jpeg": "jpg" },
   };
 });
@@ -35,7 +35,7 @@ vi.mock("node:fs", async (importOriginal) => {
   };
 });
 
-import { downloadMedia as baileysDownloadMedia, startConnection } from "@amiticia/baileys-client";
+import { downloadMediaToFile, startConnection } from "@amiticia/baileys-client";
 import {
   connectionState,
   downloadMedia,
@@ -288,15 +288,16 @@ describe("downloadMedia concurrency", () => {
       chatJid: "123@s.whatsapp.net",
       messageId,
       fromMe: false,
+      path: "/nowhere",
     };
   }
 
   it("limits concurrent downloads to 2", async () => {
     let peakConcurrent = 0;
     let currentConcurrent = 0;
-    const deferreds = Array.from({ length: 5 }, () => createDeferred<Buffer>());
+    const deferreds = Array.from({ length: 5 }, () => createDeferred<{ bytes: number }>());
 
-    vi.mocked(baileysDownloadMedia).mockImplementation(async (_sock, params) => {
+    vi.mocked(downloadMediaToFile).mockImplementation(async (_sock, params) => {
       currentConcurrent++;
       peakConcurrent = Math.max(peakConcurrent, currentConcurrent);
       const idx = parseInt((params as any).messageId.replace("msg", ""), 10);
@@ -309,18 +310,18 @@ describe("downloadMedia concurrency", () => {
 
     // Let the first 2 start, resolve them, then the next batch
     await vi.waitFor(() => expect(currentConcurrent).toBe(2));
-    for (const d of deferreds) d.resolve(Buffer.from("data"));
+    for (const d of deferreds) d.resolve({ bytes: 4 });
     await Promise.all(promises);
 
     expect(peakConcurrent).toBe(2);
   });
 
   it("frees slot when download fails", async () => {
-    const failDeferred = createDeferred<Buffer>();
-    const successDeferred = createDeferred<Buffer>();
+    const failDeferred = createDeferred<{ bytes: number }>();
+    const successDeferred = createDeferred<{ bytes: number }>();
     let callCount = 0;
 
-    vi.mocked(baileysDownloadMedia).mockImplementation(async () => {
+    vi.mocked(downloadMediaToFile).mockImplementation(async () => {
       callCount++;
       if (callCount === 1) return failDeferred.promise;
       return successDeferred.promise;
@@ -337,7 +338,7 @@ describe("downloadMedia concurrency", () => {
     failDeferred.reject(new Error("download failed"));
     await vi.waitFor(() => expect(callCount).toBe(3));
 
-    successDeferred.resolve(Buffer.from("data"));
+    successDeferred.resolve({ bytes: 4 });
     const [r1] = await Promise.all([p1, p2, p3]);
     expect(r1).toBe("failed");
   });

@@ -103,7 +103,6 @@ export function createMediaAutosave(deps: MediaAutosaveDeps): MediaAutosave {
         logger,
         store: true,
         askPhone: false,
-        verify: true,
       }));
       if (storeError) throw storeError;
       return true;

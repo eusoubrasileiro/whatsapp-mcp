@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import path from "node:path";
 import pino from "pino";
 import { afterEach, expect, it, vi } from "vitest";
 import { downloadMedia, socketState } from "../whatsapp.ts";
@@ -13,6 +15,7 @@ const request = {
   chatJid: "111@lid",
   messageId: "m1",
   fromMe: false,
+  path: path.join(tmpdir(), "wa-never-written"),
 };
 
 afterEach(() => {

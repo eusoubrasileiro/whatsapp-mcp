@@ -19,6 +19,7 @@ import { listMediaChats, setMediaChatSave } from "../db/media-chats.ts";
 import { jidAliases } from "../db/schema.ts";
 import { createMediaAutosave } from "../media-autosave.ts";
 import { resetStorageClient, setStorageClient } from "../storage.ts";
+import { tempData, writes } from "./helpers/media.ts";
 import { mediaMessage } from "./helpers/media-message.ts";
 
 const PN = "5531988887777@s.whatsapp.net";
@@ -30,6 +31,7 @@ const NOW = new Date("2026-12-27T12:00:00Z");
 const { downloadMedia } = vi.hoisted(() => ({ downloadMedia: vi.fn() }));
 vi.mock("../whatsapp.ts", () => ({ downloadMedia, socketState: { socket: null } }));
 const logger = pino({ level: "silent" });
+let data: ReturnType<typeof tempData>;
 
 function receive(id: string, chat: string, over: Record<string, unknown> = {}) {
   storeMessage(mediaMessage(id, chat, BYTES, NOW, over));
@@ -53,12 +55,14 @@ const drain = () =>
 beforeEach(() => {
   initializeDatabase(":memory:");
   downloadMedia.mockReset();
-  downloadMedia.mockResolvedValue({ buffer: BYTES, mimetype: "image/jpeg", ext: "jpg" });
+  downloadMedia.mockImplementation(writes(BYTES, "jpg"));
+  data = tempData();
   setStorageClient({ putObject: async () => {} } as never);
 });
 afterEach(() => {
   resetDatabase();
   resetStorageClient();
+  data.remove();
 });
 
 describe("the save-media setting of a chat", () => {
