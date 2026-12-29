@@ -5,6 +5,7 @@ import http from "node:http";
 import https from "node:https";
 import type { Readable } from "node:stream";
 import * as Minio from "minio";
+import { assertTextSize } from "./media-size.ts";
 
 const PART_BYTES = 8 * 1024 * 1024;
 /** A store request that moves no byte for this long is given up. */
@@ -46,6 +47,7 @@ export interface MediaStorageClient {
   makeBucket(bucket: string, region?: string): Promise<void>;
   setBucketPolicy(bucket: string, policy: string): Promise<void>;
   getObject(bucket: string, key: string): Promise<NodeJS.ReadableStream>;
+  statObject(bucket: string, key: string): Promise<{ size: number }>;
 }
 
 /** Returns true when the env var is set to the string "true" (case-insensitive). */
@@ -213,10 +215,12 @@ export async function putUpload(params: {
 /**
  * Fetch raw bytes for an existing media object. Used by transcribe/describe
  * paths that need to feed the bytes to an external API; we already uploaded
- * the file when first downloading from WhatsApp.
+ * the file when first downloading from WhatsApp. A file too large for that is refused
+ * before it is read.
  */
 export async function getMediaBytes(key: string): Promise<Buffer> {
   const bucket = getBucket();
+  assertTextSize((await getClient().statObject(bucket, key)).size);
   const stream = await getClient().getObject(bucket, key);
   const chunks: Buffer[] = [];
   for await (const chunk of stream) {

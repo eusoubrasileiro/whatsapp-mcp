@@ -34,6 +34,7 @@ import { readNonNegativeNumber } from "./env-config.ts";
 import { emitInbound } from "./inbound-bus.ts";
 import { type FetchableMedia, fetchMedia, type MediaDownloader } from "./media-fetch.ts";
 import { assertMimeForType, resolveMediaInput } from "./media-input.ts";
+import { assertTextSize } from "./media-size.ts";
 import { transcribeOnce } from "./media-text.ts";
 import { readMessageEdit } from "./message-edit.ts";
 import { createNtfy, resolveNtfyConfig } from "./ntfy.ts";
@@ -485,7 +486,11 @@ export async function transcribeMediaMessage(
   try {
     const store = process.env.S3_ENABLED === "true";
     const bytes = async () => {
-      const options = { download: downloadMedia, logger, store, bytes: () => true };
+      const whole = (size: number) => {
+        assertTextSize(size);
+        return true;
+      };
+      const options = { download: downloadMedia, logger, store, bytes: whole };
       return (await fetchMedia(msg, options)).buffer as Buffer;
     };
     return (await transcribeOnce(msg, bytes, logger)).text;

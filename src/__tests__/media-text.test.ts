@@ -67,6 +67,7 @@ beforeEach(() => {
     putObject: async (_b: string, key: string, data: Readable) =>
       files.set(key, await buffer(data)),
     getObject: async (_b: string, key: string) => [files.get(key)],
+    statObject: async (_b: string, key: string) => ({ size: files.get(key)?.length }),
   } as never);
   socketState.socket = {} as never;
   data = tempData();

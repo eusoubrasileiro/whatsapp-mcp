@@ -11,6 +11,25 @@ export const MIN_FREE_BYTES = 5 * GIB;
 export const UNSTATED_LONG_BYTES = 2 * GIB;
 export const UNSTATED_SHORT_BYTES = LARGE_FILE_BYTES;
 
+/**
+ * The largest file that is transcribed or described: both read the whole of it into memory, and
+ * the server's container has no memory ceiling.
+ */
+const MEDIA_TEXT_MAX_BYTES = 100 * MIB;
+
+export class TooLargeForTextError extends Error {
+  constructor() {
+    super("The file is over 100 MiB, too large to transcribe or describe. It is saved as it is.");
+  }
+}
+
+export const fitsText = (bytes: number): boolean => bytes <= MEDIA_TEXT_MAX_BYTES;
+
+/** Call before reading a file that is to be transcribed or described. */
+export function assertTextSize(bytes: number): void {
+  if (!fitsText(bytes)) throw new TooLargeForTextError();
+}
+
 /** The largest file that fits: it is on the disk twice, as the temporary copy and the stored one. */
 export const largestThatFits = (freeBytes: number, reservedBytes = 0): number =>
   Math.floor((freeBytes - reservedBytes - MIN_FREE_BYTES) / 2);
