@@ -8,6 +8,7 @@ import { readNonNegativeNumber } from "./env-config.ts";
 import { createRouter, type Route } from "./http-router.ts";
 import { isBearerOf } from "./hub-instance-secret.ts";
 import { type InstanceIdentity, phoneLast4 } from "./instance-identity.ts";
+import { hubOnly, json, readJson } from "./internal-route.ts";
 import type { OAuthRequests } from "./oauth.ts";
 
 function readGraceSeconds(): number {
@@ -50,53 +51,11 @@ export type QrServerOptions = {
   apps?: { secret: string; keys: AppKeys; requests: OAuthRequests | null } | null;
 };
 
-const MAX_INTERNAL_BODY_BYTES = 2048;
-
-/** A small JSON object posted by the hub, or `null` when it is too long or not an object. */
-async function readJson(req: http.IncomingMessage): Promise<Record<string, unknown> | null> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req) {
-    size += (chunk as Buffer).length;
-    if (size > MAX_INTERNAL_BODY_BYTES) return null;
-    chunks.push(chunk as Buffer);
-  }
-  try {
-    const value: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    return typeof value === "object" && value !== null && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-function json(res: http.ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-  });
-  res.end(JSON.stringify(body));
-}
-
-/**
- * The hub's routes for connected apps. Every one answers an empty 401 to anything but the
- * hub's secret, compared in constant time, before it reads the body.
- */
+/** The hub's routes for connected apps. */
 function appRoutes(
   apps: { secret: string; keys: AppKeys; requests: OAuthRequests | null },
   logger: Logger,
 ): Route[] {
-  const guarded =
-    (handler: (req: http.IncomingMessage, res: http.ServerResponse) => Promise<void>) =>
-    async (req: http.IncomingMessage, res: http.ServerResponse) => {
-      if (!isBearerOf(req.headers.authorization, apps.secret)) {
-        res.writeHead(401);
-        res.end();
-        return;
-      }
-      await handler(req, res);
-    };
   const idOf = (body: Record<string, unknown> | null) =>
     typeof body?.id === "string" ? body.id : "";
   const { keys, requests } = apps;
@@ -105,12 +64,12 @@ function appRoutes(
     {
       method: "GET",
       path: "/internal/app-keys",
-      handler: guarded(async (_req, res) => json(res, 200, { keys: keys.list() })),
+      handler: hubOnly(apps.secret, async (_req, res) => json(res, 200, { keys: keys.list() })),
     },
     {
       method: "POST",
       path: "/internal/app-keys",
-      handler: guarded(async (req, res) => {
+      handler: hubOnly(apps.secret, async (req, res) => {
         const body = await readJson(req);
         const name = typeof body?.name === "string" ? body.name : "";
         if (name.trim() === "") return json(res, 400, { error: "name" });
@@ -123,7 +82,7 @@ function appRoutes(
     {
       method: "POST",
       path: "/internal/app-keys/revoke",
-      handler: guarded(async (req, res) => {
+      handler: hubOnly(apps.secret, async (req, res) => {
         const id = idOf(await readJson(req));
         const revoked = keys.revoke(id);
         if (revoked) logger.info({ id }, "the hub revoked an app key");
@@ -138,7 +97,7 @@ function appRoutes(
     {
       method: "GET",
       path: "/internal/oauth-request",
-      handler: guarded(async (req, res) => {
+      handler: hubOnly(apps.secret, async (req, res) => {
         const id = new URL(req.url ?? "/", "http://status").searchParams.get("id") ?? "";
         const request = requests.describe(id);
         json(res, request ? 200 : 404, request ?? { error: "unknown" });
@@ -147,7 +106,7 @@ function appRoutes(
     {
       method: "POST",
       path: "/internal/oauth-request/approve",
-      handler: guarded(async (req, res) => {
+      handler: hubOnly(apps.secret, async (req, res) => {
         const answer = requests.approve(idOf(await readJson(req)));
         if ("error" in answer) return json(res, answer.error === "full" ? 409 : 404, answer);
         logger.info("the hub approved an app's sign-in");
@@ -157,7 +116,7 @@ function appRoutes(
     {
       method: "POST",
       path: "/internal/oauth-request/deny",
-      handler: guarded(async (req, res) => {
+      handler: hubOnly(apps.secret, async (req, res) => {
         const answer = requests.deny(idOf(await readJson(req)));
         json(res, answer ? 200 : 404, answer ?? { error: "unknown" });
       }),
