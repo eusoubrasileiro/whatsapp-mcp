@@ -9,6 +9,7 @@ import { createRouter, type Route } from "./http-router.ts";
 import { isBearerOf } from "./hub-instance-secret.ts";
 import { type InstanceIdentity, phoneLast4 } from "./instance-identity.ts";
 import { hubOnly, json, readJson } from "./internal-route.ts";
+import { type MediaRoutesOptions, mediaRoutes } from "./media-routes.ts";
 import type { OAuthRequests } from "./oauth.ts";
 
 function readGraceSeconds(): number {
@@ -49,6 +50,8 @@ export type QrServerOptions = {
    * Unset or `null`: none of the routes exist.
    */
   apps?: { secret: string; keys: AppKeys; requests: OAuthRequests | null } | null;
+  /** The hub's media page: `GET /internal/media` and the per-chat switch. Unset: no routes. */
+  media?: MediaRoutesOptions | null;
 };
 
 /** The hub's routes for connected apps. */
@@ -258,6 +261,7 @@ export function createQrServer(
     },
     ...(options.unlink ? [unlinkRoute(options.unlink, logger)] : []),
     ...(options.apps ? appRoutes(options.apps, logger) : []),
+    ...(options.media ? mediaRoutes(options.media, logger) : []),
   ];
 
   return http.createServer(createRouter(routes, { logger }));

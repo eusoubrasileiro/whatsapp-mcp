@@ -3,11 +3,14 @@ import type { Server } from "node:http";
 import pino, { type Logger } from "pino";
 import { executeLogout } from "./actions.ts";
 import { appKeysFile, createAppKeys } from "./app-keys.ts";
+import { readAudioAutotranscribeEnv } from "./audio-autotranscribe.ts";
 import { initializeDatabase, setDatabaseLogger } from "./database.ts";
+import * as mediaData from "./db/media-chats.ts";
 import { readHubInstanceSecret } from "./hub-instance-secret.ts";
 import { readInstanceIdentity } from "./instance-identity.ts";
 import { assertListenersGuarded, readAuthToken } from "./listener-auth.ts";
 import { startMcpServer } from "./mcp.ts";
+import { readMediaAutosaveEnv } from "./media-autosave.ts";
 import { createQrServer } from "./qr-server.ts";
 import { ensureBucketReady, putUpload } from "./storage.ts";
 import { createStreamServer } from "./stream/server.ts";
@@ -48,6 +51,8 @@ export function createAppLoggers(dataDir: string): AppLoggers {
 export interface StartServersDeps {
   mcpLogger: Logger;
   waLogger: Logger;
+  /** A chat was switched to save its media: wake the autosaver, which the caller owns. */
+  onMediaSwitchedOn?: () => void;
 }
 
 export interface RunningServers {
@@ -136,6 +141,9 @@ export async function startServers(deps: StartServersDeps): Promise<RunningServe
   });
   mcpLogger.info("MCP Server started and listening.");
 
+  const autosave = readMediaAutosaveEnv(process.env);
+  const transcription = readAudioAutotranscribeEnv(process.env);
+
   // QR status server — port 39002 by default. It has no page: the hub shows the QR.
   const qr = createQrServer(waLogger, getConnectionState, {
     identity,
@@ -149,6 +157,19 @@ export async function startServers(deps: StartServersDeps): Promise<RunningServe
         }
       : null,
     apps: hubSecret ? { secret: hubSecret, keys: appKeys, requests: oauthRequests } : null,
+    media: hubSecret
+      ? {
+          secret: hubSecret,
+          data: mediaData,
+          autosave: autosave.enabled,
+          maxBytes: autosave.maxBytes,
+          transcription: {
+            enabled: transcription.enabled,
+            maxSeconds: transcription.maxHours * 3600,
+          },
+          onSwitchedOn: deps.onMediaSwitchedOn ?? (() => {}),
+        }
+      : null,
   });
 
   // Upload server — only if S3 plane is enabled. Lets agents POST host-disk files and

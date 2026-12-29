@@ -41,7 +41,11 @@ async function main() {
   try {
     // Database, webhook registry, S3 bucket, then the MCP server (handshake first), then the
     // QR / upload / follow_chat servers — and nothing that touches WhatsApp.
-    await startServers({ mcpLogger, waLogger });
+    await startServers({
+      mcpLogger,
+      waLogger,
+      onMediaSwitchedOn: () => void autosave?.drain(),
+    });
   } catch (error: any) {
     mcpLogger.fatal({ err: error }, "Failed during initialization or MCP server startup");
 
