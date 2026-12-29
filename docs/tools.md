@@ -73,7 +73,7 @@ The send path is guarded three ways — see [`send-guards.md`](./send-guards.md)
 |------|-------------|
 | `download_media` | Download media (image/video/audio/document/sticker). For audio messages `transcribe` defaults to `true` and returns an `<transcription>` XML block; pass `transcribe: false` for raw audio. For images, opt-in `describe: true` returns an `<image_description>` XML block via an OpenRouter vision model. See below. Transcripts and descriptions are kept with the message: a second call makes no model call. |
 
-Media is also saved on arrival, without a tool call (`MEDIA_AUTOSAVE`, see [`configuration.md`](./configuration.md)). Each group and person has a "save media" setting, on by default, switched through the hub's routes on the status port (`GET /internal/media`, `POST /internal/media/chat`). Off skips that chat's new and waiting files; switching it on again saves those of the last 31 days. It never deletes a saved file and never blocks `download_media` or a transcription asked for.
+Media of any size is also saved on arrival, without a tool call, while the disk has room (`MEDIA_AUTOSAVE`, see [`configuration.md`](./configuration.md)). Each group and person has a "save media" setting, on by default, switched through the hub's routes on the status port (`GET /internal/media`, `POST /internal/media/chat`). Off skips that chat's new and waiting files; switching it on again saves those of the last 31 days. It never deletes a saved file and never blocks `download_media` or a transcription asked for.
 
 ### Reactive monitoring and webhooks
 
@@ -104,6 +104,8 @@ Captura de um cardápio com 12 sabores de pizza, preços R$ 35–58, promoção 
 ```
 
 Required env var: `OPENROUTER_API_KEY` — one key serves both transcription and image description. Optional `AUDIO_PROVIDER` / `WHISPER_MODEL` / `VISION_MODEL` overrides. `ffmpeg` must be present on the host (already installed in the runtime image).
+
+A source file over 100 MiB is saved like any other and gets no transcript or description: both read the whole file into memory. `download_media` answers with the reason, the link and the metadata, and no model is called.
 
 Long-audio note: a 24 MB FLAC ceiling guards the request (OpenRouter's multipart cap is 25 MB); typical WhatsApp voice notes up to ~25 min fit comfortably after preprocessing. Anything past that fails with a clear error (no chunking).
 

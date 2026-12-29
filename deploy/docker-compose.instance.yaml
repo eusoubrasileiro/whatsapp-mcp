@@ -58,7 +58,8 @@
 #   AUDIO_PROVIDER        transcription route: openrouter (default) | groq | openai.
 #                         Rollback lanes only — set this, never rely on key presence.
 #   MEDIA_AUTOSAVE        off = keep media only when download_media asks (default on)
-#   MEDIA_AUTOSAVE_MAX_MB largest file saved on arrival, in MiB (default 16)
+#   MEDIA_AUTOSAVE_MAX_MB largest file saved on arrival, in MiB (default: no limit; saving
+#                         always keeps 5 GiB of the disk free)
 #   AUDIO_AUTOTRANSCRIBE  off = transcribe only on request (default on: every audio in a chat
 #                         with a person, never a group's)
 #   AUDIO_AUTOTRANSCRIBE_MAX_HOURS  hours of audio transcribed that way per calendar month
@@ -68,7 +69,8 @@
 #   WATCHDOG_RESTART_AFTER_S  seconds the WhatsApp socket may stay down before the
 #                         process exits for `restart: unless-stopped` (default 600; 0 = off)
 #   WATCHDOG_MAX_RESTARTS self-restarts allowed per rolling 6 h (default 3; 0 = alert only)
-#   STORE_MEM_LIMIT       memory ceiling of this number's store (default 512m)
+#   STORE_MEM_LIMIT       memory ceiling of this number's store (default 512m); a large file
+#                         goes up in parts, so its size does not call for more
 name: whatsapp-mcp-${INSTANCE:?set INSTANCE in this number's env file}
 
 services:

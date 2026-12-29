@@ -472,7 +472,9 @@ changes it, only with the owner's word). The ceiling is a cap, not a reservation
 idle store uses a fraction of it, whatever the limit and however many objects it holds — read it
 with `docker stats --no-stream whatsapp-mcp-<label>-minio`. A host may have no swap, so the
 ceiling itself must hold a burst of large files (the routing spec of `pnpm test:e2e` re-checks
-four 16 MiB files at once, with the store's swap off, on every run). A burst above the ceiling
+four 16 MiB files at once, with the store's swap off, on every run). The size of one file does
+not raise what the store needs, because a large one goes up in parts, one at a time:
+`scripts/prove-large-media.mjs` saves a 2 GB file under this ceiling and prints both peaks. A burst above the ceiling
 with no free swap makes the kernel stop the store: Docker starts it again within seconds and the
 WhatsApp connection is not involved, but the calls in flight fail.
 `docker inspect --format '{{.State.OOMKilled}} {{.RestartCount}}' whatsapp-mcp-<label>-minio`
@@ -516,6 +518,7 @@ After a backfill (`scripts/backfill-media.sh`, only for deployments older than t
 | `/<label>/media/t/<key>` returns 403 / `AccessDenied` | Bucket policy not applied | The app's `ensureBucketReady()` runs at boot and sets the policy; check `docker logs whatsapp-mcp-<label>` for `setBucketPolicy` errors |
 | `/<label>/media/t/<key>` shows the PIN form (401) | That number's store container is down, so its media route is gone and the hub catches the path | `docker ps --filter name=whatsapp-mcp-<label>-minio`; `docker logs whatsapp-mcp-<label>-minio` |
 | A number's store keeps restarting, or the number never starts ("dependency failed to start") | The store cannot write to its directory (created by Docker, owned by root), or it was stopped for using more memory than its ceiling | `chown -R 10001:10001 <data>/minio`; `docker inspect --format '{{.State.OOMKilled}}' whatsapp-mcp-<label>-minio`, and raise `STORE_MEM_LIMIT` if it reads `true` |
+| The hub card says files are waiting for disk space | Saving keeps 5 GiB of the disk free, and these files do not fit above that | `df -h /storage`; free space or grow the disk. They are saved by themselves at the next check, while WhatsApp still has them |
 | HTTP 401 with the correct Bearer | `.env.<label>` drifted from clients, or the client is using another number's token | Rotate + resync that number's clients |
 | ntfy push never arrives | Topic unsubscribed, `NTFY_TOPIC_URL` empty, or non-ASCII in title | Check the env file, subscribe topic in ntfy app, `grep ntfy /data/wa-logs.txt` |
 | Unexpected auto-logout + purge + push | `EXPECTED_WA_NUMBER` mismatch — the QR code on that card was scanned by another phone, or the value is not in the form WhatsApp uses for that number (see [Add a number](#add-a-number)) | Verify the expected number, re-scan from the phone the card names |
