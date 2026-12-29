@@ -91,8 +91,8 @@ export async function executeDownloadMedia(waLogger: Logger, params: DownloadMed
 
   // Fetch bytes — from S3 cache if available, else re-download from WhatsApp.
   let bytes: () => Promise<Buffer>;
-  // Set only for a file that was downloaded here and is small enough to answer inline.
-  let inMemory = false;
+  // Set only for a file that was downloaded here and read into memory.
+  let downloaded: Buffer | undefined;
   let ext: string;
   let url: string;
   let cached: boolean;
@@ -143,7 +143,7 @@ export async function executeDownloadMedia(waLogger: Logger, params: DownloadMed
     });
     if (!fetched.stored) throw fetched.storeError;
     bytes = async () => fetched.buffer as Buffer;
-    inMemory = fetched.buffer !== undefined;
+    downloaded = fetched.buffer;
     ext = fetched.ext;
     url = fetched.stored.url;
     cached = false;
@@ -197,13 +197,13 @@ export async function executeDownloadMedia(waLogger: Logger, params: DownloadMed
     };
   }
 
-  if (mimetype.startsWith("image/") && inMemory) {
-    const img = await imageContent({ buffer: await bytes() });
+  if (mimetype.startsWith("image/") && downloaded) {
+    const img = await imageContent({ buffer: downloaded });
     return { content: [img, resLink, textBlock] };
   }
 
-  if (mimetype.startsWith("audio/") && inMemory) {
-    const aud = await audioContent({ buffer: await bytes() });
+  if (mimetype.startsWith("audio/") && downloaded) {
+    const aud = await audioContent({ buffer: downloaded });
     return { content: [aud, resLink, textBlock] };
   }
 

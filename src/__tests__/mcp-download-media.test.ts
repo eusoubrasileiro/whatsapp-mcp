@@ -499,11 +499,17 @@ describe("executeDownloadMedia", () => {
       expect(putMedia).not.toHaveBeenCalled();
     });
 
-    it("does not inline a file larger than the limit, whatever length the sender declared", async () => {
-      vi.mocked(downloadMedia).mockImplementation(writes(big, "jpg"));
-      vi.mocked(getMessageById).mockReturnValue(makeMediaMessage({ file_length: 10 }) as never);
-      const result = await call();
-      expect(result.content.every((c) => c.type !== "image")).toBe(true);
-    });
+    it.each([
+      ["far over", big],
+      ["exactly at", big.subarray(0, 5_242_880)],
+    ])(
+      "does not inline a file %s the limit, whatever length the sender declared",
+      async (_, file) => {
+        vi.mocked(downloadMedia).mockImplementation(writes(file, "jpg"));
+        vi.mocked(getMessageById).mockReturnValue(makeMediaMessage({ file_length: 10 }) as never);
+        const result = await call();
+        expect(result.content.every((c) => c.type !== "image")).toBe(true);
+      },
+    );
   });
 });

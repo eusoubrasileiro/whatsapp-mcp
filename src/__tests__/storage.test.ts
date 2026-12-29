@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { ClientRequest, createServer } from "node:http";
+import https from "node:https";
 import { type AddressInfo, createServer as createTcpServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -301,6 +302,8 @@ describe("storage", () => {
     ["true", true],
     ["false", false],
   ])("with S3_USE_SSL=%s speaks TLS: %s", async (useSsl, tls) => {
+    // The client's TLS agent encrypts either way, so the module asked is checked as well.
+    const overTls = vi.spyOn(https, "request");
     let heard: number | undefined;
     const listener = createTcpServer((socket) => {
       socket.once("data", (chunk) => {
@@ -318,7 +321,9 @@ describe("storage", () => {
       ).rejects.toThrow();
       expect(heard).toBeDefined();
       expect(heard === 0x16).toBe(tls); // 0x16 opens a TLS handshake
+      expect(overTls.mock.calls.length > 0).toBe(tls);
     } finally {
+      overTls.mockRestore();
       listener.close();
     }
   });
