@@ -156,6 +156,31 @@ describe("opening the section", () => {
     expect(r.meta()).toBe("Grupo · 1,5 MB · 2 arquivos");
   });
 
+  it.each([
+    [en, "Only the 2 largest chats are listed; the search does not reach the others."],
+    [
+      stringsFor("pt-BR"),
+      "Só as 2 maiores conversas estão na lista; a busca não alcança as outras.",
+    ],
+  ])("says when the list was cut", async (t, sentence) => {
+    const r = rig(t);
+
+    await r.open([chat(1), chat(2)], { truncated: true });
+
+    expect(r.parts.status.hidden).toBe(false);
+    expect(r.parts.status.textContent).toBe(sentence);
+  });
+
+  it("says both when the list was cut and saving on arrival is off", async () => {
+    const r = rig();
+
+    await r.open([chat(1)], { truncated: true, autosave: false });
+
+    expect(r.parts.status.textContent).toBe(
+      `${en.media.autosaveOff} Only the 1 largest chats are listed; the search does not reach the others.`,
+    );
+  });
+
   it("says so for an empty list", async () => {
     const r = rig();
 

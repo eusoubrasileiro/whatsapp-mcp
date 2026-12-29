@@ -158,12 +158,10 @@ function renderCard(
 <div class="qr-frame"><img class="qr-img" data-role="qr-img" width="512" height="512" alt="${escapeHtml(fill(t.scan.imageAlt, { label: view.label }))}"${showQr ? ` src="${escapeHtml(qrUrl(view))}"` : ""}></div>
 </div>
 ${media ? renderFacts(view, t) : ""}
-<div class="more">
 ${media ? renderMedia(view.label, t) : ""}
 ${renderConnect(view, publicUrl, t)}
 ${canManageApps && view.apps_available ? `<a class="apps-link" href="/_hub/apps/${label}">${escapeHtml(t.apps.open)}</a>` : ""}
 ${canUnlink ? `<a class="unlink-link" href="/_hub/unlink/${label}">${escapeHtml(t.unlink.open)}</a>` : ""}
-</div>
 </article>`;
 }
 

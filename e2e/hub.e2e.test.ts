@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type E2ePage, openPage } from "./support/browser.ts";
 import { type E2eHub, runHubExpectingExit, startHub } from "./support/hub.ts";
 import { type E2eServer, startServer } from "./support/server.ts";
 
@@ -221,54 +222,101 @@ describe("with a session", () => {
   });
 });
 
-describe("saving a chat's media", () => {
-  const GROUP = "120363000000000001@g.us";
+describe("saving a chat's media, in a real browser at phone width", () => {
+  const CHATS = [
+    ["120363000000000001@g.us", "Project Falcon"],
+    ["120363000000000002@g.us", "Team lunch"],
+  ];
+  let server: E2eServer;
+  let mediaHub: E2eHub;
+  let page: E2ePage;
 
-  /** One group with one saved file, written into the real server's database. */
-  function seedGroup(server: E2eServer): void {
-    const db = new Database(path.join(server.dataDir, "data", "whatsapp.db"));
+  /** Two groups with one saved file each, written into the real server's database. */
+  function seedGroups(dataDir: string): void {
+    const db = new Database(path.join(dataDir, "data", "whatsapp.db"));
     try {
       const at = new Date().toISOString();
-      db.prepare("INSERT INTO chats (jid, name, last_message_time) VALUES (?, ?, ?)").run(
-        GROUP,
-        "Project Falcon",
-        at,
-      );
-      db.prepare(
-        "INSERT INTO messages (id, chat_jid, timestamp, media_type, file_length, media_object_key) VALUES (?, ?, ?, 'document', 2000000, 'k')",
-      ).run("m1", GROUP, at);
+      for (const [index, [jid, name]] of CHATS.entries()) {
+        db.prepare("INSERT INTO chats (jid, name, last_message_time) VALUES (?, ?, ?)").run(
+          jid,
+          name,
+          at,
+        );
+        db.prepare(
+          "INSERT INTO messages (id, chat_jid, timestamp, media_type, file_length, media_object_key) VALUES (?, ?, ?, 'document', ?, 'k')",
+        ).run(`m${index}`, jid, at, 2_000_000 - index);
+      }
     } finally {
       db.close();
     }
   }
 
-  it("lists a seeded chat, switches it off, and it is still off when read again", async () => {
-    seedGroup(servers.personal);
-    const cookie = await login();
-    const read = async () => {
-      const res = await fetch(`${hub.url}/_hub/media/personal.json`, { headers: { cookie } });
-      const text = await res.text();
-      expect(res.status).toBe(200);
-      expect(text).not.toContain(GROUP);
-      return JSON.parse(text);
-    };
-    const before = await read();
-    expect(before.saved).toEqual({ files: 1, bytes: 2_000_000 });
-    expect(before.chats).toMatchObject([{ name: "Project Falcon", kind: "group", save: true }]);
-
-    const res = await fetch(`${hub.url}/_hub/media/personal`, {
-      method: "POST",
-      headers: {
-        cookie,
-        origin: hub.url,
-        "content-type": "application/json",
-        "x-csrf-token": before.csrf,
-      },
-      body: JSON.stringify({ id: before.chats[0].id, save: false }),
+  beforeAll(async () => {
+    // With the dev RustFS: without a store nothing is saved on arrival and the switches are off.
+    server = await startServer({
+      s3: true,
+      env: { INSTANCE_LABEL: "personal", HUB_INSTANCE_SECRET: INSTANCE_SECRET },
     });
+    seedGroups(server.dataDir);
+    mediaHub = await startHub({
+      instances: [{ label: "personal", url: server.qrUrl }],
+      env: { HUB_INSTANCE_SECRET: INSTANCE_SECRET },
+    });
+    page = await openPage({ width: 360, height: 800 });
+  });
 
-    expect(res.status).toBe(200);
-    expect((await read()).chats[0].save).toBe(false);
+  afterAll(async () => {
+    await page?.close();
+    await mediaHub?.stop();
+    await server?.stop();
+  });
+
+  const SEARCH = `document.querySelector('[data-role="media-search"]')`;
+  /** The names of the listed chats, in the order shown. */
+  const NAMES = `[...document.querySelectorAll(".chat-name")].map((n) => n.textContent).join()`;
+  /** The switch whose label is this chat's name. */
+  const switchOf = (name: string) =>
+    `[...document.querySelectorAll(".switch")].find((s) => s.labels[0].textContent === ${JSON.stringify(name)})`;
+  const sideways = "document.documentElement.scrollWidth - window.innerWidth";
+  const statusReads = `performance.getEntriesByType("resource").filter((e) => e.name.endsWith("/_hub/status.json")).length`;
+
+  async function openSection(): Promise<void> {
+    await page.evaluate(`document.querySelector("details.media summary").click()`);
+    await page.until(`document.querySelectorAll(".chat").length === 2`);
+  }
+
+  it("opens, searches, switches a chat off by keyboard, and it is still off after a reload", async () => {
+    await page.goto(mediaHub.url);
+    await page.evaluate(`document.querySelector("#pin").focus()`);
+    await page.type(mediaHub.pin);
+    await page.press("Enter");
+    await page.until(`!!document.querySelector("details.media")`);
+    await openSection();
+    expect(await page.evaluate(NAMES)).toBe("Project Falcon,Team lunch");
+    expect(await page.evaluate(sideways)).toBeLessThanOrEqual(0);
+
+    await page.evaluate(`${SEARCH}.focus()`);
+    await page.type("falcon");
+    expect(await page.evaluate(NAMES)).toBe("Project Falcon");
+    const falcon = switchOf("Project Falcon");
+    // Past the four filter buttons to the only switch left.
+    for (let tab = 0; tab < 5; tab++) await page.press("Tab");
+    expect(await page.evaluate(`document.activeElement === ${falcon}`)).toBe(true);
+    await page.press("Space");
+    await page.until(`document.querySelector(".chat-message").textContent === ""`);
+    expect(await page.evaluate(`${falcon}.checked`)).toBe(false);
+
+    // Two live refreshes: the section, the search and the focus stay as they were.
+    const before = await page.evaluate<number>(statusReads);
+    await page.until(`${statusReads} >= ${before + 2}`);
+    expect(await page.evaluate(`document.querySelector("details.media").open`)).toBe(true);
+    expect(await page.evaluate(`${SEARCH}.value`)).toBe("falcon");
+    expect(await page.evaluate(`document.activeElement === ${falcon}`)).toBe(true);
+
+    await page.reload();
+    await openSection();
+    expect(await page.evaluate(`${falcon}.checked`)).toBe(false);
+    expect(await page.evaluate(`${switchOf("Team lunch")}.checked`)).toBe(true);
   });
 });
 

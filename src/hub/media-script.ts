@@ -138,7 +138,9 @@ function section(root) {
     });
     chats = next;
     part("controls").hidden = false;
-    say(autosave ? "" : M.autosaveOff);
+    var notes = autosave ? [] : [M.autosaveOff];
+    if (data.truncated) notes.push(fill(M.truncated, { n: number(data.chats.length, 0) }));
+    say(notes.join(" "));
     draw();
   }
 

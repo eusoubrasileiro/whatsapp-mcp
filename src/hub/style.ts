@@ -197,8 +197,8 @@ body {
 .facts dt { font-size: 0.8125rem; font-weight: 650; color: var(--muted); }
 .facts dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .facts[hidden], .facts > [hidden] { display: none; }
-/* A code waiting to be scanned: nothing else on the card competes with it. */
-.card[data-state="waiting_qr"] .facts, .card[data-state="waiting_qr"] .more { display: none; }
+/* A code waiting to be scanned: no media to read or switch beside it. */
+.card[data-state="waiting_qr"] .facts, .card[data-state="waiting_qr"] .media { display: none; }
 .media-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 6px 0 4px; }
 .media-body p { margin: 0; }
 .media-body [hidden] { display: none; }

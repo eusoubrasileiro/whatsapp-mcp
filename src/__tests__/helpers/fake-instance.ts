@@ -24,6 +24,8 @@ export interface FakeInstance {
   setUnlinkAnswer(status: number, body: unknown): void;
   /** Every request `POST /internal/unlink` has received, in order. */
   unlinkRequests: { method: string; authorization: string | undefined }[];
+  /** While on, the media routes alone are accepted and never answered. */
+  setMediaHang(on: boolean): void;
   /** What `GET /internal/media` answers next. Starts as 404: an instance too old to have it. */
   setMediaAnswer(status: number, body: unknown): void;
   /** What `POST /internal/media/chat` answers next. */
@@ -42,6 +44,7 @@ export async function startFakeInstance(
   let healthStatus = 200;
   let png: Buffer | null = null;
   let hang = false;
+  let mediaHang = false;
   let unlinkAnswer = { status: 200, body: { unlinked: true } as unknown };
   const unlinkRequests: FakeInstance["unlinkRequests"] = [];
   let mediaAnswer = { status: 404, body: {} as unknown };
@@ -70,7 +73,7 @@ export async function startFakeInstance(
           authorization: req.headers.authorization,
           body,
         });
-        if (hang) return;
+        if (hang || mediaHang) return;
         answer(res, req.url === "/internal/media" ? mediaAnswer : switchAnswer);
       });
       return;
@@ -112,6 +115,9 @@ export async function startFakeInstance(
     },
     setUnlinkAnswer(status, body) {
       unlinkAnswer = { status, body };
+    },
+    setMediaHang(on) {
+      mediaHang = on;
     },
     setMediaAnswer(status, body) {
       mediaAnswer = { status, body };

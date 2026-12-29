@@ -975,6 +975,15 @@ describe("the media parts of a card", () => {
     }
   });
 
+  it("makes way for a waiting QR code, and leaves apps and unlinking as they were", () => {
+    const page = render(withFacts);
+    const hidden = [...page.matchAll(/^(.*data-state="waiting_qr"\][^{]*)\{ display: none; \}/gm)];
+
+    expect(hidden.map((rule) => rule[1].trim())).toEqual([
+      '.card[data-state="waiting_qr"] .facts, .card[data-state="waiting_qr"] .media',
+    ]);
+  });
+
   it("is in Portuguese with no English word", () => {
     const page = render(withFacts, stringsFor("pt-BR"));
     // Code names like `files` are not words a person reads: the script's table is checked apart.

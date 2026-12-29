@@ -292,10 +292,18 @@ describe("the facts on a number's card", () => {
   });
 
   it("do not delay the state when the number is slow to answer them", async () => {
-    const { h, cookie } = await start({ mediaTimeoutMs: 1_000 });
-    h.clock.now += 60_000;
-    fake.setMediaAnswer(200, mediaAnswer());
+    fake.setMediaHang(true);
+    hub = await startHubHarness({
+      instances: [{ label: "personal", baseUrl: fake.url }],
+      media: true,
+      mediaTimeoutMs: 20_000,
+    });
 
-    expect(await facts(h, cookie)).toBeDefined();
+    hub.poller.start();
+
+    // Well before the media question gives up: the state must not wait for it.
+    await expect.poll(() => hub?.poller.views()[0].state, { timeout: 1_500 }).toBe("connected");
+    expect(fake.mediaRequests).toHaveLength(1);
+    expect(hub.poller.views()[0].facts).toBeUndefined();
   });
 });

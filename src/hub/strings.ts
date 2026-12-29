@@ -57,6 +57,7 @@ export const en = {
     unavailable: "Not available for this number.",
     autosaveOff:
       "Saving files as they arrive is off for this number, so the switches are disabled.",
+    truncated: "Only the {n} largest chats are listed; the search does not reach the others.",
     sessionEnded: "Your session ended.",
     signIn: "Enter the PIN again",
   },
@@ -226,6 +227,7 @@ const ptBR: Strings = {
     unavailable: "Não disponível para este número.",
     autosaveOff:
       "Salvar os arquivos quando chegam está desligado neste número, então os botões ficam desativados.",
+    truncated: "Só as {n} maiores conversas estão na lista; a busca não alcança as outras.",
     sessionEnded: "Sua sessão terminou.",
     signIn: "Digite o PIN de novo",
   },
