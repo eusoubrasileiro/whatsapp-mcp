@@ -510,6 +510,7 @@ export async function downloadMedia(
     fromMe,
     askPhone = true,
     path: target,
+    signal,
   } = params;
 
   return downloadLimit(async () => {
@@ -533,6 +534,7 @@ export async function downloadMedia(
     const { bytes } = await downloadMediaToFile(sock, downloadParams, logger, {
       path: target,
       askPhone,
+      ...(signal ? { signal } : {}),
     });
     const ext = (mimetype && mimetypeToExtension[mimetype]) || "bin";
 

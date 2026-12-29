@@ -4,48 +4,94 @@
  * hold what a failed try adds.
  */
 
-import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 
 import { getAliasGroup, getDb, getMessageById, type Message } from "../database.ts";
-import { chatIsOn, fromAChat, SAVED_TYPES } from "./media-chats.ts";
+import { LARGE_FILE_BYTES } from "../media-size.ts";
+import { chatIsOn, estimatedBytes, fromAChat, SAVED_TYPES } from "./media-chats.ts";
 import { messages } from "./schema.ts";
 
 export interface PendingMedia {
   message: Message;
   attempts: number;
+  /** The stated size, or what a file without one is counted as. */
+  size: number;
 }
 
-/** The newest message whose media is waiting and due, in a chat that is on. */
-export function nextMediaToSave(limits: {
+/** Large files and the others are taken separately, so that neither waits for the other. */
+export type Lane = "small" | "large";
+
+interface Due {
   now: Date;
   since: Date;
+  /** The owner's limit: a file stated larger is left out. */
   maxBytes: number;
-}): PendingMedia | null {
+  lane: Lane;
+}
+
+/** Media that is waiting and due, in a chat that is on. */
+const due = ({ now, since, maxBytes, lane }: Due) => [
+  gt(messages.timestamp, since.toISOString()),
+  inArray(messages.mediaType, SAVED_TYPES),
+  isNotNull(messages.mediaKey),
+  isNotNull(messages.directPath),
+  isNull(messages.mediaObjectKey),
+  isNull(messages.mediaSaveEnded),
+  or(isNull(messages.mediaSaveNextAt), lte(messages.mediaSaveNextAt, now.toISOString())),
+  or(isNull(messages.fileLength), lte(messages.fileLength, maxBytes)),
+  lane === "large"
+    ? sql`${estimatedBytes()} > ${LARGE_FILE_BYTES}`
+    : sql`${estimatedBytes()} <= ${LARGE_FILE_BYTES}`,
+  fromAChat(),
+  chatIsOn(),
+];
+
+/** The newest due message of a lane whose file fits, leaving out the ids in `except`. */
+export function nextMediaToSave(
+  limits: Due & { fits: number; except: string[] },
+): PendingMedia | null {
   const row = getDb()
-    .select({ id: messages.id, chat: messages.chatJid, attempts: messages.mediaSaveAttempts })
+    .select({
+      id: messages.id,
+      chat: messages.chatJid,
+      attempts: messages.mediaSaveAttempts,
+      size: estimatedBytes(),
+    })
     .from(messages)
     .where(
       and(
-        gt(messages.timestamp, limits.since.toISOString()),
-        inArray(messages.mediaType, SAVED_TYPES),
-        isNotNull(messages.mediaKey),
-        isNotNull(messages.directPath),
-        isNull(messages.mediaObjectKey),
-        isNull(messages.mediaSaveEnded),
-        or(
-          isNull(messages.mediaSaveNextAt),
-          lte(messages.mediaSaveNextAt, limits.now.toISOString()),
-        ),
-        or(isNull(messages.fileLength), lte(messages.fileLength, limits.maxBytes)),
-        fromAChat(),
-        chatIsOn(),
+        ...due(limits),
+        sql`${estimatedBytes()} <= ${limits.fits}`,
+        notInArray(messages.id, limits.except),
       ),
     )
     .orderBy(desc(messages.timestamp))
     .limit(1)
     .get();
   const message = row?.id && row.chat ? getMessageById(row.id, row.chat) : null;
-  return message ? { message, attempts: row?.attempts ?? 0 } : null;
+  return message && row ? { message, attempts: row.attempts ?? 0, size: row.size } : null;
+}
+
+/** The ids of the due messages of a lane whose file does not fit. */
+export function mediaTooBigForDisk(limits: Due & { fits: number }): string[] {
+  return getDb()
+    .select({ id: messages.id })
+    .from(messages)
+    .where(and(...due(limits), sql`${estimatedBytes()} > ${limits.fits}`))
+    .all()
+    .map((row) => row.id as string);
 }
 
 /** Record a try that did not save the file: try again at `nextAt`, or never when it has `ended`. */

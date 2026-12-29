@@ -8,6 +8,7 @@
 import { and, gt, inArray, isNull, ne, notLike, type SQL, sql } from "drizzle-orm";
 
 import { getDb } from "../database.ts";
+import { UNSTATED_LONG_BYTES, UNSTATED_SHORT_BYTES } from "../media-size.ts";
 import { chatDisplayName } from "./chat-display-name.ts";
 import { chats, contacts, jidAliases, mediaOffChats, messages } from "./schema.ts";
 import { PERSON_SUFFIXES } from "./unanswered.ts";
@@ -16,6 +17,10 @@ export { transcribedSeconds } from "./transcribe-queue.ts";
 
 /** The media the autosaver takes. Stickers are left out: they carry no conversation. */
 export const SAVED_TYPES = ["audio", "ptt", "image", "video", "document"];
+
+/** The stated size of a message's file, or what a file without one is counted as. */
+export const estimatedBytes = () =>
+  sql<number>`COALESCE(${messages.fileLength}, CASE WHEN ${messages.mediaType} IN ('document', 'video') THEN ${UNSTATED_LONG_BYTES} ELSE ${UNSTATED_SHORT_BYTES} END)`;
 
 /** Status posts and news channels are never saved on arrival. */
 export const fromAChat = (): SQL =>
