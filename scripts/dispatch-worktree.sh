@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # dispatch-worktree.sh — whatsapp-mcp (single-package MCP server) variant
 #
-# Adapted from libs/baileys-client/scripts/dispatch-worktree.sh (itself the
-# library-sized cut of standards/templates). This repo is one MCP server — no
+# Adapted from the library-sized cut of standards/templates. This repo is one MCP server — no
 # Postgres, no per-agent DB, no port quartet. The harness is the essentials:
 #
 #   1. Create an isolated git worktree at .claude/worktrees/<slug> on branch
@@ -11,11 +10,8 @@
 #      worktree as .claude/PLAN.md (frozen contract).
 #   3. Stamp .claude/AGENT.md from scripts/agent-prompt.md.
 #   4. Make the worktree runnable by SYMLINKING the parent's node_modules —
-#      NOT `pnpm install`. This repo depends on the sibling package
-#      `@amiticia/baileys-client` via `link:../baileys-client`, which cannot
-#      resolve from inside .claude/worktrees/<slug>/ (the relative path points
-#      the wrong way). The symlink gives the worktree the parent's already-
-#      resolved tree so tests/tsc/lint run immediately.
+#      NOT `pnpm install`: the worktree gets the parent's already-resolved tree,
+#      so tests/tsc/lint run immediately.
 #
 # Usage:  pnpm dispatch <slug> [--from <base-branch>] [--no-install]
 
@@ -128,7 +124,7 @@ if [ "$DO_LINK" = "1" ]; then
   if [ -e "$WORKTREE_ROOT/node_modules" ]; then
     echo "[dispatch] node_modules already present in worktree — leaving as-is"
   elif [ -d "$PARENT_ROOT/node_modules" ]; then
-    echo "[dispatch] symlinking parent node_modules into worktree (sibling link:../baileys-client cannot resolve here)"
+    echo "[dispatch] symlinking parent node_modules into worktree"
     ln -s "$PARENT_ROOT/node_modules" "$WORKTREE_ROOT/node_modules"
   else
     echo "[dispatch] WARNING: parent node_modules missing — run pnpm install in the parent first." >&2

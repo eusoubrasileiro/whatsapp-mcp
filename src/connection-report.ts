@@ -1,4 +1,4 @@
-import type { ConnectionState } from "@amiticia/baileys-client";
+import type { ConnectionState } from "./baileys/index.ts";
 import { type InstanceIdentity, pairedPhoneDigits } from "./instance-identity.ts";
 
 /** Where `get_connection_status` saves the pending QR code as a PNG. */

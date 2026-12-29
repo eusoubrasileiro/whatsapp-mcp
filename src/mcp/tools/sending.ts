@@ -1,7 +1,6 @@
-import { normalizeJid } from "@amiticia/baileys-client";
 import { z } from "zod";
-
 import { assertSocketActive } from "../../actions.ts";
+import { normalizeJid } from "../../baileys/index.ts";
 import { summarizeFileInput } from "../../file-input-summary.ts";
 import { resolveRecipient } from "../../recipient.ts";
 import { assertSendAccepted, getSendAckWaitMs, isPresendCheckEnabled } from "../../send-guard.ts";

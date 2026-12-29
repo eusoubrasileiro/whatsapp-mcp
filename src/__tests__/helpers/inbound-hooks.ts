@@ -1,12 +1,12 @@
-import { startConnection } from "@amiticia/baileys-client";
 import { vi } from "vitest";
+import { startConnection } from "../../baileys/index.ts";
 import { connectionState, socketState, startWhatsAppConnection } from "../../whatsapp.ts";
 
 /**
  * Start the adapter against a fake connection and return the hooks it registered, so a test can
  * deliver WhatsApp events and read the result back from the database.
  *
- * The test file must mock `startConnection` of `@amiticia/baileys-client` itself.
+ * The test file must mock `startConnection` of `src/baileys/index.ts` itself.
  */
 export async function captureInboundHooks(logger: any, socket: any = {}) {
   connectionState.status = "disconnected";

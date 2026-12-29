@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import path from "node:path";
-import { isGroupJid, isLidJid } from "@amiticia/baileys-client";
 import Database from "better-sqlite3";
 import {
   and,
@@ -18,6 +17,7 @@ import {
 } from "drizzle-orm";
 import { type BetterSQLite3Database, drizzle } from "drizzle-orm/better-sqlite3";
 import type { Logger } from "pino";
+import { isGroupJid, isLidJid } from "./baileys/index.ts";
 import { chatDisplayName } from "./db/chat-display-name.ts";
 import { applySchemaDdl } from "./db/ddl.ts";
 import type { MediaText } from "./db/media-text-store.ts";

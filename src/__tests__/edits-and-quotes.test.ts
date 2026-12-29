@@ -1,8 +1,8 @@
 import pino from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@amiticia/baileys-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@amiticia/baileys-client")>()),
+vi.mock("../baileys/index.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../baileys/index.ts")>()),
   startConnection: vi.fn(),
 }));
 

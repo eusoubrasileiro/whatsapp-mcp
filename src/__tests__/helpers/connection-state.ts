@@ -1,4 +1,4 @@
-import type { ConnectionState } from "@amiticia/baileys-client";
+import type { ConnectionState } from "../../baileys/index.ts";
 
 /** A disconnected `ConnectionState`, with whatever the test needs overridden. */
 export function stateOf(overrides: Partial<ConnectionState> = {}): ConnectionState {

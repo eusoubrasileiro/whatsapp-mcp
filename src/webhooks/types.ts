@@ -35,7 +35,7 @@ export interface Subscription {
 
 /**
  * Structural subset of `ParsedMessage` the webhook layer needs. Kept local so
- * the pure builder/delivery modules don't depend on `@amiticia/baileys-client`
+ * the pure builder/delivery modules don't depend on the WhatsApp client
  * and stay trivially testable. `ParsedMessage` is a structural superset.
  */
 export interface InboundMessageInput {

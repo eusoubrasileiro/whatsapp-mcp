@@ -1,8 +1,8 @@
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { ConnectionState } from "@amiticia/baileys-client";
 import pino, { type Logger } from "pino";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ConnectionState } from "../baileys/index.ts";
 import { createQrServer } from "../qr-server.ts";
 
 function makeSilentLogger(): Logger {

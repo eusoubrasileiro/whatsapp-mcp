@@ -2,12 +2,12 @@
  * Tests for socket-layer actions extracted from mcp.ts into actions.ts:
  *   executeLogout, executeGetGroupInfo, executeReactToMessage, executeDeleteMessage
  *
- * We avoid `importOriginal` on whatsapp.ts (which requires @amiticia/baileys-client)
+ * We avoid `importOriginal` on whatsapp.ts (which loads the WhatsApp client)
  * by providing a minimal inline mock that only exposes the socketState we need.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Provide a self-contained stub — avoids importOriginal resolving baileys-client.
+// Provide a self-contained stub — avoids importOriginal loading the real adapter.
 vi.mock("../whatsapp.ts", () => ({
   socketState: { socket: null as any },
   connectionState: {

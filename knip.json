@@ -9,6 +9,5 @@
   ],
   "project": ["src/**/*.ts", "scripts/**/*.mjs", "e2e/**/*.ts"],
   "ignore": ["src/db/schema.ts"],
-  "ignoreDependencies": ["@amiticia/baileys-client"],
   "ignoreBinaries": ["biome"]
 }

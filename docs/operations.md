@@ -7,12 +7,10 @@ troubleshooting tables.
 
 ## Building the image
 
-The image needs the sibling `baileys-client` checkout as a BuildKit build context:
+The repository is the only build context:
 
 ```bash
-DOCKER_BUILDKIT=1 docker build \
-  --build-context baileys=../baileys-client \
-  -t whatsapp-mcp:latest .
+DOCKER_BUILDKIT=1 docker build -t whatsapp-mcp:latest .
 ```
 
 Both compose files in `deploy/` reference `ghcr.io/amiticia-autosys/whatsapp-mcp:latest` (the

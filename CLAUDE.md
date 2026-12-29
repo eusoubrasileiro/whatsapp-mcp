@@ -9,12 +9,9 @@ User-facing overview: [`README.md`](./README.md).
 
 ## Setup
 
-Two sibling repos: this one depends on
-[`baileys-client`](https://github.com/eusoubrasileiro/baileys-client) via
-`link:../baileys-client` (package `@amiticia/baileys-client`). Build the sibling first
-(`pnpm install && pnpm build` there), then `pnpm install` here. Without it, typecheck and two
-test suites fail on the missing module — not a regression. Node 24 (`.nvmrc`); TypeScript
-runs directly via `--experimental-strip-types`, there is no build step.
+One repository, one install: `pnpm install`. The WhatsApp client (the Baileys wrapper) is
+`src/baileys/`, imported by relative path through `src/baileys/index.ts`. Node 24 (`.nvmrc`);
+TypeScript runs directly via `--experimental-strip-types`, there is no build step.
 
 ## Commands
 
@@ -46,7 +43,7 @@ flowchart LR
   T --> S[":39004 /stream (follow_chat)"]
   T --> R[("/&lt;label&gt;/media → RustFS")]
   HUB -. "/health, /qr.png, /internal/*" .-> Q[":39002 status port, not routed"]
-  M & Q & U & S --> W[whatsapp.ts adapter] --> B[baileys-client] --> WA[(WhatsApp)]
+  M & Q & U & S --> W[whatsapp.ts adapter] --> B[src/baileys] --> WA[(WhatsApp)]
   W --> DB[(SQLite)]
   W -. webhooks .-> H[subscriber URLs]
   W -. ntfy .-> N[your phone]
@@ -62,8 +59,9 @@ src/
 ├── main.ts            entry; startup order: MCP handshake first, then WhatsApp connect
 ├── mcp.ts             FastMCP server; registers src/mcp/tools/*.ts
 ├── mcp/tools/         one file per tool group — thin; logic lives below
+├── baileys/           the Baileys wrapper: connection, events, media, sends
 ├── actions.ts         testable use cases behind the tools
-├── whatsapp.ts        adapter over baileys-client: events → DB, sends, media download
+├── whatsapp.ts        adapter over src/baileys: events → DB, sends, media download
 ├── connection-fsm.ts  connection phases → ntfy pushes (connection-notifier.ts, ntfy.ts)
 ├── database.ts        Drizzle + better-sqlite3 queries (at the file-size ceiling)
 ├── db/                schema.ts, ddl.ts (CREATE TABLEs), inbound-history, send-blocklist-store
@@ -92,6 +90,8 @@ src/
   [`docs/send-guards.md`](./docs/send-guards.md) and
   [`docs/account-restrictions.md`](./docs/account-restrictions.md) before touching any send
   code or `SEND_*` default — those are risk-owner settings, not tuning knobs.
+- **A change to `src/baileys/connection.ts`, `connection-handler.ts` or
+  `reconnection-strategy.ts` is tried with a test number, attended, before it lands.**
 - **Never hand-build or normalize a JID.** Resolve recipients from contacts. Inserting the
   Brazilian "extra 9" produces a different number. **Never re-send after a 463.**
 - **New tables/columns go in `src/db/ddl.ts` and `src/db/schema.ts`** — there is no migration

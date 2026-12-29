@@ -45,8 +45,7 @@ it doesn't cover something, stop and report rather than guessing.
    pnpm quality-gate  # metrics ratchet must not regress
    ```
    All must pass. If any fail, fix the root cause; do not skip. `node_modules`
-   is symlinked from the parent, so the sibling `@amiticia/baileys-client`
-   resolves without a fresh install.
+   is symlinked from the parent, so no install is needed.
 
 7. **No premature abstraction.** Build what PLAN.md describes. Don't bolt on
    extra features, error handlers, or hypothetical seams.

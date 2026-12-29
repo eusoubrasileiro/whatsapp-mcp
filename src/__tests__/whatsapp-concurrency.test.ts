@@ -1,10 +1,10 @@
-import type { ConnectionState, SocketState } from "@amiticia/baileys-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ConnectionState, SocketState } from "../baileys/index.ts";
 
 // ── Mocks ──────────────────────────────────────────────────────────
 
-vi.mock("@amiticia/baileys-client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@amiticia/baileys-client")>();
+vi.mock("../baileys/index.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../baileys/index.ts")>();
   return {
     ...actual,
     startConnection: vi.fn(),
@@ -35,7 +35,7 @@ vi.mock("node:fs", async (importOriginal) => {
   };
 });
 
-import { downloadMediaToFile, startConnection } from "@amiticia/baileys-client";
+import { downloadMediaToFile, startConnection } from "../baileys/index.ts";
 import {
   connectionState,
   downloadMedia,

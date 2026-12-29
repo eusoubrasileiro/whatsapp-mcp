@@ -56,16 +56,12 @@ Every variable is described in [`docs/configuration.md`](../docs/configuration.m
 ```bash
 ssh <vps>
 
-# 1. clone both repos side by side
+# 1. clone the repository
 cd /opt
 git clone https://github.com/eusoubrasileiro/whatsapp-mcp.git
-git clone https://github.com/eusoubrasileiro/baileys-client.git
 
-# 2. build image (baileys-client is linked via BuildKit --build-context)
-#    The hub and every number run this one image.
-cd /opt
+# 2. build the image. The hub and every number run this one image.
 DOCKER_BUILDKIT=1 docker build \
-  --build-context baileys=/opt/baileys-client \
   -t ghcr.io/amiticia-autosys/whatsapp-mcp:latest \
   /opt/whatsapp-mcp
 
@@ -181,9 +177,7 @@ See [`docs/account-restrictions.md`](../docs/account-restrictions.md).
 ```bash
 ssh <vps>
 cd /opt/whatsapp-mcp && git pull
-cd /opt/baileys-client && git pull   # only if baileys-client changed
 DOCKER_BUILDKIT=1 docker build \
-  --build-context baileys=/opt/baileys-client \
   -t ghcr.io/amiticia-autosys/whatsapp-mcp:latest \
   /opt/whatsapp-mcp
 cd /opt/whatsapp-mcp/deploy
@@ -192,6 +186,12 @@ docker compose up -d --force-recreate hub                    # the hub
 docker compose --env-file .env.<label> up -d --force-recreate --no-deps whatsapp-mcp-instance
 docker logs -f whatsapp-mcp-<label>   # watch it recover
 ```
+
+**A host that still has two clones** (`/opt/baileys-client` beside `/opt/whatsapp-mcp`): the
+image now builds from `/opt/whatsapp-mcp` alone, so pull only that one. Before building, keep
+the running image with `docker tag ghcr.io/amiticia-autosys/whatsapp-mcp:latest
+ghcr.io/amiticia-autosys/whatsapp-mcp:previous`, back up each number, and update one number
+first and check it connects. `/opt/baileys-client` is no longer read by this build.
 
 Each number's auth state (`/data/auth_info/`) and SQLite DB (`/data/data/whatsapp.db`) are
 preserved across recreates via its host bind mount (`/storage/whatsapp-mcp-<label>:/data`), and
@@ -677,5 +677,4 @@ borg create \
 ## Related
 
 - Image source: `github.com/eusoubrasileiro/whatsapp-mcp` (branch `main`)
-- Shared client lib: `github.com/eusoubrasileiro/baileys-client` (branch `main`)
 - User docs: [`README.md`](../README.md) and [`docs/`](../docs/)

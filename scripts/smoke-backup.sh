@@ -11,7 +11,6 @@
 set -eu
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-BAILEYS="${BAILEYS_DIR:-$REPO/../baileys-client}"
 DATA="${DATA_DIR_SMOKE:-/tmp/wa-smoke-data}"
 IMG="wa-mcp:smoke"
 CNAME="wa-mcp-smoke"
@@ -27,7 +26,6 @@ rm -rf "$DATA" && mkdir -p "$DATA"
 
 section "1. Build image"
 sudo DOCKER_BUILDKIT=1 docker build \
-  --build-context "baileys=$BAILEYS" \
   -t "$IMG" "$REPO"
 
 section "2. First run"

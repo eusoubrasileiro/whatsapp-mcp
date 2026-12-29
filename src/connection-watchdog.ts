@@ -1,5 +1,5 @@
-import type { ConnectionStatus } from "@amiticia/baileys-client";
 import type { Logger } from "pino";
+import type { ConnectionStatus } from "./baileys/index.ts";
 import { CLOCK_RESETTING_STATUSES, LIVE_STATUSES } from "./connection-status.ts";
 import { readNonNegativeNumber } from "./env-config.ts";
 import type { NtfyMessage, SendNtfy } from "./ntfy.ts";

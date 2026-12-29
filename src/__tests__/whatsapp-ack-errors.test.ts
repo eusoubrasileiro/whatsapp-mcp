@@ -1,14 +1,14 @@
-import type { ConnectionState, SocketState } from "@amiticia/baileys-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ConnectionState, SocketState } from "../baileys/index.ts";
 
 // Integration counterpart to ack-errors.test.ts: that file covers the pure
 // classifier, this one proves whatsapp.ts actually *registers* the hook.
 // The regression being guarded is precisely a missing registration — the hook
-// existed in baileys-client and was dispatched, but nothing consumed it, so
+// existed in src/baileys and was dispatched, but nothing consumed it, so
 // every server-rejected send was silently discarded.
 
-vi.mock("@amiticia/baileys-client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@amiticia/baileys-client")>();
+vi.mock("../baileys/index.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../baileys/index.ts")>();
   return { ...actual, startConnection: vi.fn() };
 });
 
@@ -18,7 +18,7 @@ vi.mock("../database.ts", () => ({
   storeContact: vi.fn(),
 }));
 
-import { startConnection } from "@amiticia/baileys-client";
+import { startConnection } from "../baileys/index.ts";
 import { connectionState, socketState, startWhatsAppConnection } from "../whatsapp.ts";
 
 const mockLogger = {

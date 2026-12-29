@@ -16,8 +16,8 @@
  * every successful send in that incident used.
  */
 
-import type { WhatsAppSocket } from "@amiticia/baileys-client";
 import type { Logger } from "pino";
+import type { WhatsAppSocket } from "./baileys/index.ts";
 
 /** Address spaces where an existence check is meaningless. */
 const PASSTHROUGH_DOMAINS = ["@g.us", "@lid", "@newsletter", "@broadcast"];

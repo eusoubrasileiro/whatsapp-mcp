@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { ConnectionStatus } from "@amiticia/baileys-client";
 import pino from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ConnectionStatus } from "../baileys/index.ts";
 import { ConnectionWatchdog, readWatchdogEnv } from "../connection-watchdog.ts";
 import type { NtfyMessage } from "../ntfy.ts";
 import { createFileWatchdogStore, type WatchdogStore } from "../watchdog-store.ts";

@@ -54,6 +54,16 @@ test("flags the send guards, data layer and operator scripts", () => {
   }
 });
 
+test("flags the modules that open and reopen the WhatsApp connection", () => {
+  for (const f of [
+    "src/baileys/connection.ts",
+    "src/baileys/connection-handler.ts",
+    "src/baileys/reconnection-strategy.ts",
+  ]) {
+    assert.equal(isCriticalPath(f), true, `${f} must be critical`);
+  }
+});
+
 test("flags the anti-ban guard chain", () => {
   // These are what stand between an agent and another account restriction
   // (two in July 2026). Weakening one is a business risk, not a code change.

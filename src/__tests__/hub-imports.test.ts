@@ -80,6 +80,10 @@ describe("the hub's import graph", () => {
     expect(outside).toEqual([]);
   });
 
+  it("cannot reach the WhatsApp client in src/baileys", () => {
+    expect(relative.filter((file) => file.startsWith(`baileys${path.sep}`))).toEqual([]);
+  });
+
   it.each(FORBIDDEN_FILES)("cannot reach %s", (name) => {
     expect(relative.map((file) => path.basename(file))).not.toContain(name);
   });
