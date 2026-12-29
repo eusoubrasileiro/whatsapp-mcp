@@ -4,6 +4,7 @@ import { createNtfy } from "../ntfy.ts";
 import { createAppsClient } from "./apps.ts";
 import { createPinGate } from "./auth.ts";
 import { HubConfigError, loadHubConfig } from "./config.ts";
+import { createMediaClient } from "./media-client.ts";
 import { createPoller } from "./poller.ts";
 import { createHubListener } from "./server.ts";
 import { stringsFor } from "./strings.ts";
@@ -44,7 +45,10 @@ export async function startHub(
     now: options.now,
     sendNtfy,
   });
-  const poller = createPoller({ instances: config.instances, now: options.now });
+  const media = config.instanceSecret
+    ? createMediaClient({ secret: config.instanceSecret, instances: config.instances, logger })
+    : null;
+  const poller = createPoller({ instances: config.instances, now: options.now, media });
   const server = http.createServer(
     createHubListener({
       poller,
@@ -57,6 +61,7 @@ export async function startHub(
       apps: config.instanceSecret
         ? createAppsClient({ secret: config.instanceSecret, instances: config.instances })
         : null,
+      media,
       sendNtfy,
       t: stringsFor(config.lang),
     }),

@@ -81,7 +81,7 @@ unusable, and says which variable is at fault without printing a value.
 | `HUB_INSTANCES` | _(required)_ | The numbers to show, comma-separated: `label` (reached at `http://whatsapp-mcp-<label>:39002`, the container the deploy files create) or `label=http://host:port`. |
 | `HUB_PUBLIC_URL` | _(required)_ | The public origin of the hub, without a trailing slash. `https`, or `http` for localhost only. The deploy file sets it from `PUBLIC_DOMAIN`. |
 | `HUB_STATE_DIR` | _(required)_ | An existing, writable directory for `pin-attempts.json`, so the wrong-PIN counters survive a restart. A damaged file stops the start on purpose: the hub never starts with empty counters over a broken file. |
-| `HUB_INSTANCE_SECRET` | _(unset)_ | Shared with every number. At least 32 characters enables the "unlink this number" action; unset or empty, the action does not exist; set but shorter, the hub refuses to start. |
+| `HUB_INSTANCE_SECRET` | _(unset)_ | Shared with every number. At least 32 characters enables the "unlink this number" action, "Connected apps", and each card's media facts and Media section; unset or empty, they do not exist; set but shorter, the hub refuses to start. |
 | `HUB_LANG` | `en` | Language of the page: `en` or `pt-BR`. Any other value stops the start. |
 | `HUB_HOST` / `HUB_PORT` | `0.0.0.0` / `39002` | Where the hub listens. |
 | `NTFY_TOPIC_URL` / `NTFY_TOKEN` | _(unset)_ | Where the "PIN is being guessed" push goes. |

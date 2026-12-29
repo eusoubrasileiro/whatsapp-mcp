@@ -77,7 +77,9 @@ processes on a temp data dir and ephemeral ports, and drives them over HTTP. It 
 RustFS: `pnpm test:e2e:deps` starts it, and the upload spec fails, never skips, when it is down.
 WhatsApp is never connected: an egress guard kills the child on any non-loopback connect. Do
 not call `get_connection_status` from a spec — while disconnected it starts a real connection.
-The pre-push e2e leg runs this suite.
+The hub spec also drives the page in a headless Chrome or Chromium from the machine
+(`e2e/support/browser.ts`, no browser library; `CHROME_BIN` names one installed elsewhere), which
+resolves no name but loopback; without one the spec fails. The pre-push e2e leg runs this suite.
 
 Five specs cover the deploy files rather than one server. They need Docker with two images
 pulled once: the Traefik version the routing spec pins and `rustfs/rustfs:latest`. Without an

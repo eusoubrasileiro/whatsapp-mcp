@@ -6,6 +6,7 @@ import path from "node:path";
 import pino, { type Logger } from "pino";
 import type { AppsClient } from "../../hub/apps.ts";
 import { createPinGate, type PinGate } from "../../hub/auth.ts";
+import { createMediaClient } from "../../hub/media-client.ts";
 import { createPoller, type Poller } from "../../hub/poller.ts";
 import { createHubListener } from "../../hub/server.ts";
 import { type HubLang, stringsFor } from "../../hub/strings.ts";
@@ -48,18 +49,31 @@ export interface HubHarnessOptions {
   logger?: Logger;
   /** Turns the connected-apps and consent pages on, talking to this client. */
   apps?: AppsClient;
+  /** Turns the media facts and section on, asking the instances with `TEST_INSTANCE_SECRET`. */
+  media?: boolean;
+  /** How long the hub waits for an instance's media answers. */
+  mediaTimeoutMs?: number;
 }
 
 export async function startHubHarness(options: HubHarnessOptions): Promise<HubHarness> {
   const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "hub-harness-"));
   const clock = { now: 1_800_000_000_000 };
   const pushes: NtfyMessage[] = [];
+  const media = options.media
+    ? createMediaClient({
+        secret: TEST_INSTANCE_SECRET,
+        instances: options.instances,
+        logger: options.logger ?? pino({ level: "silent" }),
+        timeoutMs: options.mediaTimeoutMs,
+      })
+    : null;
   const poller =
     options.poller ??
     createPoller({
       instances: options.instances,
       now: () => clock.now,
       timeoutMs: options.pollerTimeoutMs ?? 500,
+      media,
     });
   const gate = createPinGate({
     pin: TEST_PIN,
@@ -84,6 +98,7 @@ export async function startHubHarness(options: HubHarnessOptions): Promise<HubHa
           })
         : null,
       apps: options.apps ?? null,
+      media,
       sendNtfy: async (message) => {
         pushes.push(message);
       },
@@ -136,7 +151,7 @@ export async function request(
 ): Promise<HubResponse> {
   const headers: Record<string, string> = { ...init.headers };
   if (init.cookie) headers.cookie = init.cookie;
-  if (init.body !== undefined) headers["content-type"] = "application/x-www-form-urlencoded";
+  if (init.body !== undefined) headers["content-type"] ??= "application/x-www-form-urlencoded";
   const res = await fetch(`${base}${pathname}`, {
     method: init.method ?? "GET",
     redirect: "manual",

@@ -25,7 +25,7 @@ runs directly via `--experimental-strip-types`, there is no build step.
 | `pnpm test` / `pnpm test:coverage` | vitest |
 | `pnpm exec tsc --noEmit` | Typecheck |
 | `pnpm lint` / `pnpm lint:fix` | Biome |
-| `pnpm test:e2e` | Real servers over HTTP, WhatsApp never connected; needs `pnpm test:e2e:deps` (dev RustFS) up, and Docker with the Traefik and RustFS images for the routing and store specs |
+| `pnpm test:e2e` | Real servers over HTTP, WhatsApp never connected; needs `pnpm test:e2e:deps` (dev RustFS) up, Chrome or Chromium, and Docker with the Traefik and RustFS images for the routing and store specs |
 | `pnpm store:copy` | Copy, verify or remove one number's objects between two stores (`STORE_COPY_*` settings); only for moving a host off one shared store — see [`deploy/README.md`](./deploy/README.md) |
 | `pnpm test:harness` | `node --test` for `scripts/lib/*.test.mjs` |
 | `pnpm quality-gate` | Metrics ratchet vs `quality-baseline.json` (fails on regression) |
@@ -45,7 +45,7 @@ flowchart LR
   T --> U[":39003 /upload"]
   T --> S[":39004 /stream (follow_chat)"]
   T --> R[("/&lt;label&gt;/media → RustFS")]
-  HUB -. "polls /health, /qr.png" .-> Q[":39002 status port, not routed"]
+  HUB -. "/health, /qr.png, /internal/*" .-> Q[":39002 status port, not routed"]
   M & Q & U & S --> W[whatsapp.ts adapter] --> B[baileys-client] --> WA[(WhatsApp)]
   W --> DB[(SQLite)]
   W -. webhooks .-> H[subscriber URLs]
@@ -106,8 +106,10 @@ src/
   (`src/instance-identity.ts`: the instructions paragraph, the send-result suffix) is
   model-facing — change it only on purpose, with the tests that pin it. Without
   `INSTANCE_LABEL` every output must stay exactly as it was.
-- **The hub shows the last 4 digits of a number, never more**; a chat's name may be shown behind
-  the PIN. Never a token, a JID, a full phone number or a number's `/health` body. `src/hub/**` may import only itself, `ntfy.ts` and
+- **The hub shows the last 4 digits of a number, never more**; behind the PIN it also shows what a
+  number saves and transcribes, and chat names. Every instance answer is checked and rebuilt,
+  never passed through; a chat name is another person's text (escaped, or set with
+  `textContent`). Never a token, a JID, a full phone number or a number's `/health` body. `src/hub/**` may import only itself, `ntfy.ts` and
   `instance-identity.ts` (a test pins the import graph), and a number's status port is never
   routed publicly.
 - Edits to files listed in `scripts/lib/critical-paths.mjs` (guards, data layer, hooks,

@@ -1,9 +1,13 @@
 import { createHash } from "node:crypto";
 import type { HubInstance } from "./config.ts";
+import { FACTS_TIMEOUT_MS, type MediaClient, type MediaFacts } from "./media-client.ts";
 
 /** How often each instance is asked, and how long one question may take. */
 export const POLL_INTERVAL_MS = 2000;
 export const REQUEST_TIMEOUT_MS = 1000;
+/** How often a number is asked for its media facts, and how long a reading is shown. */
+const FACTS_INTERVAL_MS = 60_000;
+const FACTS_KEPT_MS = 10 * 60_000;
 
 type HubState = "connected" | "waiting_qr" | "starting" | "disconnected" | "down" | "mismatch";
 
@@ -16,6 +20,10 @@ export interface InstanceView {
   down_for_s: number | null;
   qr_rev: string | null;
   apps_available?: true;
+  /** The last media reading, while it is recent enough to show. */
+  facts?: MediaFacts;
+  /** The number does not have the media route. */
+  media_absent?: true;
 }
 
 export interface Poller {
@@ -36,6 +44,8 @@ export interface PollerOptions {
   now?: () => number;
   intervalMs?: number;
   timeoutMs?: number;
+  /** Where the media facts are read from. Without it there are none. */
+  media?: Pick<MediaClient, "read"> | null;
 }
 
 interface Reading {
@@ -55,6 +65,9 @@ interface Entry {
   answered: boolean;
   appsAvailable?: true;
   downSince: number | null;
+  factsAskedAt: number | null;
+  facts: { reading: MediaFacts; at: number } | null;
+  mediaAbsent: boolean;
 }
 
 const STATUS_STATES = new Map<string, Exclude<HubState, "down" | "mismatch" | "waiting_qr">>([
@@ -138,6 +151,9 @@ export function createPoller(options: PollerOptions): Poller {
     qr: null,
     answered: false,
     downSince: null,
+    factsAskedAt: null,
+    facts: null,
+    mediaAbsent: false,
   }));
 
   async function pollInstance(entry: Entry): Promise<void> {
@@ -160,12 +176,36 @@ export function createPoller(options: PollerOptions): Poller {
       : null;
   }
 
+  /** At most one question a minute, whatever the answer; a failure keeps the last reading. */
+  async function readFacts(entry: Entry): Promise<void> {
+    const at = now();
+    if (!options.media) return;
+    if (entry.factsAskedAt !== null && at - entry.factsAskedAt < FACTS_INTERVAL_MS) return;
+    entry.factsAskedAt = at;
+    const read = await options.media.read(entry.instance.label, FACTS_TIMEOUT_MS);
+    if (read.kind === "failed") return;
+    entry.mediaAbsent = read.kind === "absent";
+    if (read.kind === "absent") {
+      entry.facts = null;
+      return;
+    }
+    const { saved, not_saved, transcription } = read.media;
+    entry.facts = { reading: { saved, not_saved, transcription }, at: now() };
+  }
+
+  function mediaOf(entry: Entry): Pick<InstanceView, "facts" | "media_absent"> {
+    if (entry.mediaAbsent) return { media_absent: true };
+    const { facts } = entry;
+    return facts && now() - facts.at <= FACTS_KEPT_MS ? { facts: facts.reading } : {};
+  }
+
   let running = false;
   const timers = new Set<NodeJS.Timeout>();
 
   function schedule(entry: Entry, delayMs: number): void {
     const timer = setTimeout(async () => {
       timers.delete(timer);
+      void readFacts(entry); // never holds back the state
       await pollInstance(entry);
       if (running) schedule(entry, intervalMs);
     }, delayMs);
@@ -184,7 +224,7 @@ export function createPoller(options: PollerOptions): Poller {
       timers.clear();
     },
     async pollOnce() {
-      await Promise.all(entries.map(pollInstance));
+      await Promise.all(entries.flatMap((entry) => [pollInstance(entry), readFacts(entry)]));
     },
     views() {
       return entries.map((entry) => ({
@@ -195,6 +235,7 @@ export function createPoller(options: PollerOptions): Poller {
         down_for_s: entry.downSince === null ? null : Math.floor((now() - entry.downSince) / 1000),
         qr_rev: entry.qr?.rev ?? null,
         ...(entry.appsAvailable ? { apps_available: true as const } : {}),
+        ...mediaOf(entry),
       }));
     },
     qrPng(label) {

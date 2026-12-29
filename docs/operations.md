@@ -65,6 +65,17 @@ reports another label). It never talks to WhatsApp and never holds a number's MC
 - **PIN**: everything but the PIN form answers 401 without a session. Five wrong PINs from one
   address lock that address for 15 minutes; twenty from anywhere lock the form for everyone for
   60 minutes and send one ntfy push. The counters are on disk and survive a restart.
+- **Top line**: one sentence with how many numbers are connected, or what needs a person (a QR
+  code waiting, a number not connected, files that could not be saved), linking to the card.
+- **Media facts**: with `HUB_INSTANCE_SECRET`, each card shows what is saved (files and size),
+  what was not saved in the last 31 days and why, and the minutes transcribed this month. The
+  hub reads them once a minute and leaves them out after 10 minutes without an answer. A number
+  without the media routes shows neither these nor the Media section.
+- **Media**: a collapsed section, read from the number when opened: its groups and people,
+  largest first, with search, filters and a "Save media" switch each. Off stops new files and
+  their transcription; saved files stay. A switch that fails goes back; after a time-out the
+  page reads the list again. The switches are disabled while saving on arrival is off for the
+  number. It needs JavaScript.
 - **Connect a client**: each card has a collapsed block with that number's MCP address, an
   `mcpServers` entry and a `claude mcp add` command, each with a copy button. The token is
   written as `<token>`: the hub does not know it.
@@ -76,8 +87,8 @@ reports another label). It never talks to WhatsApp and never holds a number's MC
   [`account-restrictions.md`](./account-restrictions.md).
 - **Language**: `HUB_LANG=en` (default) or `pt-BR`.
 - **What it shows of a number**: label, description, state, how long it has been down, the
-  last 4 digits of the phone number and its public MCP address. Never the full number, a JID
-  or a token.
+  last 4 digits of the phone number, its public MCP address, its media facts and, in the Media
+  section, chat names with their size and file count. Never the full number, a JID or a token.
 - **Monitoring from outside**: the hub answers every path that no number answers, with the PIN
   form (401). So `GET /<label>/upload` reads 405 while that number is up and 401 when it is
   down; `/<label>/mcp` reads 401 either way and cannot tell them apart

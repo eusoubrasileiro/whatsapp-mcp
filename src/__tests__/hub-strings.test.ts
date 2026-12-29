@@ -49,6 +49,7 @@ describe("the language tables", () => {
 
     // "PIN" and the "min" / "h" abbreviations read the same in both languages.
     expect(same).toEqual([
+      "facts.hours",
       "durations.minutes",
       "durations.hoursMinutes",
       "pin.field",

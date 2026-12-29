@@ -1,5 +1,6 @@
 import vm from "node:vm";
 import { describe, expect, it } from "vitest";
+import { factsView } from "../hub/facts.ts";
 import {
   escapeHtml,
   formatDuration,
@@ -593,7 +594,21 @@ function fakePart(): FakePart {
 
 function fakeCard(label: string): FakeCard {
   const parts: Record<string, FakePart> = {};
-  for (const role of ["state-text", "desc", "digits", "qr", "qr-help", "qr-img"]) {
+  for (const role of [
+    "state-text",
+    "desc",
+    "digits",
+    "qr",
+    "qr-help",
+    "qr-img",
+    "facts",
+    "saved",
+    "saved-box",
+    "not-saved",
+    "not-saved-box",
+    "transcribed",
+    "transcribed-box",
+  ]) {
     parts[role] = fakePart();
   }
   return {
@@ -606,6 +621,7 @@ function fakeCard(label: string): FakeCard {
 interface Rig {
   cards: Record<string, FakeCard>;
   offline: FakePart;
+  summary: FakePart & { links: FakePart[] };
   tick(): Promise<void>;
   reloads: number;
   fetches: number;
@@ -622,6 +638,7 @@ function runScript(labels: string[], answers: Answer[], options: { target?: bool
   const rig: Rig = {
     cards,
     offline: { ...fakePart(), hidden: true },
+    summary: Object.assign(fakePart(), { links: [] as FakePart[] }),
     reloads: 0,
     fetches: 0,
     intervalMs: 0,
@@ -632,7 +649,13 @@ function runScript(labels: string[], answers: Answer[], options: { target?: bool
   const document = {
     hidden: false,
     querySelectorAll: () => Object.values(cards),
-    getElementById: () => rig.offline,
+    getElementById: (id: string) =>
+      id === "summary"
+        ? Object.assign(rig.summary, {
+            appendChild: (link: FakePart) => rig.summary.links.push(link),
+          })
+        : rig.offline,
+    createElement: fakePart,
     addEventListener: () => undefined,
     querySelector: () => (options.target ? { scrollIntoView: () => (rig.scrolled += 1) } : null),
   };
@@ -866,5 +889,227 @@ describe("the page's own script", () => {
   it("scrolls to the card of the address when there is one, and only then", () => {
     expect(runScript(["empresa"], [status()], { target: true }).scrolled).toBe(1);
     expect(runScript(["empresa"], [status()]).scrolled).toBe(0);
+  });
+});
+
+describe("the top line", () => {
+  const render = (views: InstanceView[], t = en) =>
+    renderHubPage({ nonce: NONCE, views, publicUrl: PUBLIC_URL, t });
+  const top = (page: string) => /<p class="summary" id="summary">(.*?)<\/p>/.exec(page)?.[1];
+  const connected = (label: string) => view({ label });
+  const missing = (reason: "gone" | "failed" | "too_big" | "waiting") =>
+    view({
+      label: "c",
+      facts: {
+        saved: { files: 1, bytes: 1 },
+        not_saved: {
+          files: 1,
+          gone: 0,
+          failed: 0,
+          too_big: 0,
+          ...(reason === "waiting" ? {} : { [reason]: 1 }),
+        },
+        transcription: { enabled: false, seconds: 0, max_seconds: 0 },
+      },
+    });
+  const unsaved = missing("failed");
+
+  it("is one quiet sentence when all is well", () => {
+    expect(top(render([connected("a"), connected("b"), connected("c")]))).toBe(
+      "3 numbers connected",
+    );
+    expect(top(render([connected("a")]))).toBe("1 number connected");
+    expect(top(render([connected("a")], stringsFor("pt-BR")))).toBe("1 número conectado");
+  });
+
+  it.each([
+    ["waiting_qr", "&quot;b&quot; is waiting for you to scan its QR code"],
+    ["down", "&quot;b&quot; is not connected"],
+    ["disconnected", "&quot;b&quot; is not connected"],
+    ["mismatch", "&quot;b&quot; is not connected"],
+    ["starting", "Connecting…"],
+  ] as const)("says what needs a person when a number is %s", (state, sentence) => {
+    const line = top(render([connected("a"), view({ label: "b", state })]));
+    expect(line).toContain(sentence);
+    expect(line?.includes('href="#card-b"')).toBe(state !== "starting");
+  });
+
+  it("asks for a person when files failed to save", () => {
+    expect(top(render([unsaved]))).toContain('href="#card-c"');
+    expect(top(render([unsaved]))).toContain("has files that could not be saved");
+  });
+
+  it.each(["gone", "too_big", "waiting"] as const)(
+    "stays quiet when a person can do nothing about a file (%s), and the card still says it",
+    (reason) => {
+      const page = render([missing(reason)]);
+
+      expect(top(page)).toBe("1 number connected");
+      expect(page).not.toMatch(/data-role="not-saved-box" hidden/);
+    },
+  );
+
+  it("names the QR code first and counts the rest, in the page's language", () => {
+    const views = [
+      view({ label: "a", state: "down" }),
+      view({ label: "b", state: "waiting_qr" }),
+      unsaved,
+    ];
+
+    expect(top(render(views))).toBe(
+      '<a href="#card-b">&quot;b&quot; is waiting for you to scan its QR code (and 2 more)</a>',
+    );
+    expect(englishLeaks(render(views, stringsFor("pt-BR")))).toEqual([]);
+  });
+});
+
+describe("the media parts of a card", () => {
+  const withFacts = view({
+    facts: {
+      saved: { files: 2, bytes: 2_000_000 },
+      not_saved: { files: 0, gone: 0, failed: 0, too_big: 0 },
+      transcription: { enabled: true, seconds: 0, max_seconds: 3600 },
+    },
+  });
+  const render = (v: InstanceView, t = en, canShowMedia = true) =>
+    renderHubPage({ nonce: NONCE, views: [v], publicUrl: PUBLIC_URL, canShowMedia, t });
+
+  it("draws the facts, the closed section and the need for JavaScript", () => {
+    const page = render(withFacts);
+
+    expect(page).toContain("2 MB · 2 files");
+    expect(page).toContain("0 min of 1 h");
+    expect(page).toMatch(/data-role="not-saved-box" hidden/);
+    expect(page).toMatch(/<details class="connect media" data-role="media">\s*<summary>Media/);
+    expect(page).toContain("This section needs JavaScript.");
+    expect(page).toContain(
+      "Turning a chat off stops new files, and with it their transcription; saved files stay.",
+    );
+  });
+
+  it("keeps the facts box hidden until there is a reading", () => {
+    expect(render(view())).toMatch(/<dl class="facts" data-role="facts" hidden>/);
+  });
+
+  it("draws neither without the hub secret, nor for a number without the route", () => {
+    for (const page of [render(withFacts, en, false), render(view({ media_absent: true }))]) {
+      expect(page).not.toContain('data-role="media"');
+      expect(page).not.toContain('data-role="facts"');
+    }
+  });
+
+  it("makes way for a waiting QR code, and leaves apps and unlinking as they were", () => {
+    const page = render(withFacts);
+    const hidden = [...page.matchAll(/^(.*data-state="waiting_qr"\][^{]*)\{ display: none; \}/gm)];
+
+    expect(hidden.map((rule) => rule[1].trim())).toEqual([
+      '.card[data-state="waiting_qr"] .facts, .card[data-state="waiting_qr"] .media',
+    ]);
+  });
+
+  it("is in Portuguese with no English word", () => {
+    const page = render(withFacts, stringsFor("pt-BR"));
+    // Code names like `files` are not words a person reads: the script's table is checked apart.
+    const script = /<script[^>]*>([\s\S]*)<\/script>/.exec(page)?.[1] ?? "";
+    const table = /var T = (\{"lang".*\});\n/.exec(script)?.[1] ?? "{}";
+    const words = Object.values(JSON.parse(table)).flatMap((v) =>
+      typeof v === "string" ? [v] : Object.values(v as object),
+    );
+
+    expect(words.length).toBeGreaterThan(20);
+    expect(englishLeaks(`${page.replace(script, "")}\n${words.join("\n")}`)).toEqual([]);
+  });
+});
+
+describe("the page's script and the media facts", () => {
+  const facts = {
+    saved: "1 GB · 2 files",
+    not_saved: null,
+    transcribed: "0 min",
+    unsaved: 0,
+  };
+
+  it("fills the row, shows only the facts that apply, and hides it without a reading", async () => {
+    const rig = runScript(
+      ["empresa"],
+      [status({ ...view(), facts } as unknown as InstanceView), status(view())],
+    );
+    const { parts } = rig.cards.empresa;
+
+    await rig.tick();
+    expect(parts.facts.hidden).toBe(false);
+    expect(parts.saved.textContent).toBe("1 GB · 2 files");
+    expect(parts.transcribed.textContent).toBe("0 min");
+    expect(parts["saved-box"].hidden).toBe(false);
+    expect(parts["not-saved-box"].hidden).toBe(true);
+
+    await rig.tick();
+    expect(parts.facts.hidden).toBe(true);
+  });
+
+  it("keeps the top line current: quiet when all is well", async () => {
+    const rig = runScript(["empresa"], [status(view(), view({ label: "b" }))]);
+
+    await rig.tick();
+
+    expect(rig.summary.textContent).toBe("2 numbers connected");
+    expect(rig.summary.links).toEqual([]);
+  });
+
+  it.each([
+    [{ state: "waiting_qr" }, '"b" is waiting for you to scan its QR code'],
+    [{ state: "down" }, '"b" is not connected'],
+    [{ facts: { ...facts, unsaved: 2 } }, '"b" has files that could not be saved'],
+  ])("links to the card that needs a person (%o)", async (over, sentence) => {
+    const b = view({ label: "b", ...(over as Partial<InstanceView>) });
+    const rig = runScript(["empresa"], [status(view(), b)]);
+
+    await rig.tick();
+    await rig.tick();
+
+    expect(rig.summary.links).toHaveLength(1);
+    expect(rig.summary.links[0].textContent).toBe(sentence);
+    expect(rig.summary.links[0].attrs.href).toBe("#card-b");
+  });
+
+  it.each([
+    ["gone", "2 numbers connected"],
+    ["too_big", "2 numbers connected"],
+    ["waiting", "2 numbers connected"],
+    ["failed", '"b" has files that could not be saved'],
+  ] as const)("asks for a person only for files that failed (%s)", async (reason, sentence) => {
+    const counts = { files: 1, gone: 0, failed: 0, too_big: 0 };
+    const view_ = factsView(
+      {
+        saved: { files: 1, bytes: 1 },
+        not_saved: reason === "waiting" ? counts : { ...counts, [reason]: 1 },
+        transcription: { enabled: false, seconds: 0, max_seconds: 0 },
+      },
+      en,
+    );
+    const b = { ...view({ label: "b" }), facts: view_ } as unknown as InstanceView;
+    const rig = runScript(["empresa"], [status(view(), b)]);
+
+    await rig.tick();
+
+    const line = rig.summary.links[0]?.textContent ?? rig.summary.textContent;
+    expect(line).toBe(sentence);
+  });
+
+  it("says it is connecting, and counts the others that need a person", async () => {
+    const rig = runScript(
+      ["empresa"],
+      [
+        status(view({ state: "starting" })),
+        status(view({ state: "down" }), view({ label: "b", state: "waiting_qr" })),
+      ],
+    );
+
+    await rig.tick();
+    expect(rig.summary.textContent).toBe("Connecting…");
+    await rig.tick();
+    expect(rig.summary.links[0].textContent).toBe(
+      '"b" is waiting for you to scan its QR code (and 1 more)',
+    );
   });
 });
