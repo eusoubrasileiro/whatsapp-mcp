@@ -6,8 +6,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@amiticia/baileys-client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@amiticia/baileys-client")>();
+vi.mock("../baileys/index.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../baileys/index.ts")>();
   return { ...actual, startConnection: vi.fn() };
 });
 vi.mock("../webhooks/delivery.ts", () => ({ dispatchInbound: vi.fn() }));

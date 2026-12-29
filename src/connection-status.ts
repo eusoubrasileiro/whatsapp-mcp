@@ -1,4 +1,4 @@
-import type { ConnectionStatus } from "@amiticia/baileys-client";
+import type { ConnectionStatus } from "./baileys/index.ts";
 
 /**
  * Statuses in which the WhatsApp socket is actually usable. Anything else is

@@ -1,7 +1,7 @@
 import type { AddressInfo } from "node:net";
-import type { ConnectionState } from "@amiticia/baileys-client";
 import pino from "pino";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ConnectionState } from "../baileys/index.ts";
 import { createQrServer, type QrServerOptions } from "../qr-server.ts";
 import { stateOf } from "./helpers/connection-state.ts";
 

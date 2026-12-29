@@ -4,7 +4,7 @@ import pino from "pino";
 import { afterEach, expect, it, vi } from "vitest";
 import { downloadMedia, socketState } from "../whatsapp.ts";
 
-// The real baileys-client and Baileys run here; only the network and the socket are fake.
+// The real src/baileys and Baileys run here; only the network and the socket are fake.
 const request = {
   logger: pino({ level: "silent" }),
   mediaKey: Buffer.alloc(32, 1).toString("base64"),

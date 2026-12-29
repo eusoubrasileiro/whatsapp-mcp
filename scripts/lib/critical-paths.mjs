@@ -70,6 +70,15 @@ export const CRITICAL_PATH_GROUPS = Object.freeze([
     ],
   },
   {
+    label: "WhatsApp connection",
+    why: "A mistake here leaves a line offline or clears its pairing, and only a real connection shows it. A change is tried with a test number, attended, before it lands.",
+    patterns: [
+      "src/baileys/connection.ts",
+      "src/baileys/connection-handler.ts",
+      "src/baileys/reconnection-strategy.ts",
+    ],
+  },
+  {
     label: "Anti-ban policy",
     why: "These stand between an agent and another account restriction (two in July 2026). Weakening one is a business risk, not a code change. A malformed env value must read as the default, never as 'guard disabled', so the parser counts too — as does the cold guard's inbound-history oracle.",
     patterns: [

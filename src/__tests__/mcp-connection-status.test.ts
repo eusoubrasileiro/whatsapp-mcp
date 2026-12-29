@@ -1,6 +1,6 @@
-import type { ConnectionState } from "@amiticia/baileys-client";
 import pino from "pino";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ConnectionState } from "../baileys/index.ts";
 
 const h = vi.hoisted(() => ({
   connectionState: {} as ConnectionState,

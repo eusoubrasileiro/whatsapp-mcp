@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/eusoubrasileiro/whatsapp-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/eusoubrasileiro/whatsapp-mcp/actions/workflows/ci.yml)
 
-WhatsApp as an MCP server. Runs as a long-lived Docker daemon, accessed over HTTPS with Bearer auth, and pushes [ntfy](https://ntfy.sh) notifications when your session needs attention (QR expired, connection dropped). Built on [Baileys](https://github.com/WhiskeySockets/Baileys) via the [`@amiticia/baileys-client`](https://github.com/eusoubrasileiro/baileys-client) wrapper.
+WhatsApp as an MCP server. Runs as a long-lived Docker daemon, accessed over HTTPS with Bearer auth, and pushes [ntfy](https://ntfy.sh) notifications when your session needs attention (QR expired, connection dropped). Built on [Baileys](https://github.com/WhiskeySockets/Baileys).
 
 ## Who this is for
 
@@ -116,23 +116,19 @@ The server exposes 24 tools. Full reference: [`docs/tools.md`](./docs/tools.md).
 
 Full deploy / add a number / update / rotate-secrets / troubleshoot runbook: [`deploy/README.md`](./deploy/README.md). Two compose files: [`deploy/docker-compose.yaml`](./deploy/docker-compose.yaml) runs the shared stack (the hub; env template [`deploy/.env.example`](./deploy/.env.example)), and [`deploy/docker-compose.instance.yaml`](./deploy/docker-compose.instance.yaml) runs one WhatsApp number and its own media store, once per number, each with its own env file — token, expected number, send policy and store credentials (template: [`deploy/instance.env.example`](./deploy/instance.env.example)).
 
-This repo depends on its sibling [`baileys-client`](https://github.com/eusoubrasileiro/baileys-client) (`link:../baileys-client`), so clone both side by side. Build recipe (BuildKit):
+Build recipe (BuildKit):
 
 ```bash
-git clone https://github.com/eusoubrasileiro/baileys-client.git
 git clone https://github.com/eusoubrasileiro/whatsapp-mcp.git
 cd whatsapp-mcp
-DOCKER_BUILDKIT=1 docker build \
-  --build-context baileys=../baileys-client \
-  -t whatsapp-mcp:latest .
+DOCKER_BUILDKIT=1 docker build -t whatsapp-mcp:latest .
 ```
 
 ## Local development
 
-For development without Docker, keep the default stdio transport. Build the sibling `baileys-client` checkout first (see [Deployment](#deployment)):
+For development without Docker, keep the default stdio transport.
 
 ```bash
-(cd ../baileys-client && pnpm install && pnpm build)
 pnpm install
 pnpm test       # vitest — git hooks enforce it on every commit
 pnpm typecheck

@@ -1,6 +1,6 @@
 /** Reads a message edit out of a `messages.update` entry. */
 
-import { type BaileysClientHooks, parseMessage } from "@amiticia/baileys-client";
+import { type BaileysClientHooks, parseMessage } from "./baileys/index.ts";
 
 type MessagesUpdate = Parameters<NonNullable<BaileysClientHooks["onMessagesUpdate"]>>[0][number];
 

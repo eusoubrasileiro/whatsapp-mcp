@@ -16,7 +16,7 @@ Two guards now sit on both sending tools:
    > addressed to it. In practice it often doesn't — verified live 2026-07-22 against an
    > owned test contact, where the lookup returned `exists: true` with no `lid` and the send
    > went out PN-addressed and delivered fine. So treat the upgrade as a bonus, not a
-   > guarantee. `makeLidResolver`/`getLIDForPN` (`baileys-client/src/lid.ts`) is the
+   > guarantee. `makeLidResolver`/`getLIDForPN` (`src/baileys/lid.ts`) is the
    > unwired second seam if this ever needs to be reliable.
 2. **Post-send** (`src/ack-bus.ts` + `src/send-guard.ts`) — the tool waits up to
    `SEND_ACK_WAIT_MS` for a rejection ack and **throws** if one arrives, with the code and

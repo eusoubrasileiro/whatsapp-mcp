@@ -8,9 +8,9 @@
  *  - reuse the same logic from future transports (REST, CLI, …)
  */
 
-import type { WhatsAppSocket } from "@amiticia/baileys-client";
 import { audioContent, imageContent } from "fastmcp";
 import type { Logger } from "pino";
+import type { WhatsAppSocket } from "./baileys/index.ts";
 
 import { getContactName, getLatestMessage, getMessageById } from "./database.ts";
 import { fetchMedia } from "./media-fetch.ts";

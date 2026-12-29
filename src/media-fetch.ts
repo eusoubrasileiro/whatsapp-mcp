@@ -12,8 +12,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
-import type { MediaType } from "@amiticia/baileys-client";
 import type { Logger } from "pino";
+import type { MediaType } from "./baileys/index.ts";
 import { updateMessageMediaObjectKey } from "./database.ts";
 import { putMedia } from "./storage.ts";
 

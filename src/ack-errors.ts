@@ -1,7 +1,6 @@
-import type { WAMessageUpdate } from "@amiticia/baileys-client";
 import type { Logger } from "pino";
-
 import { emitAckError } from "./ack-bus.ts";
+import type { WAMessageUpdate } from "./baileys/index.ts";
 import { recordSendRefusal } from "./send-blocklist.ts";
 
 /**

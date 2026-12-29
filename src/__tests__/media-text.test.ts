@@ -8,8 +8,8 @@ const { downloadMedia, transcribeAudio, describeImage } = vi.hoisted(() => ({
   transcribeAudio: vi.fn(),
   describeImage: vi.fn(),
 }));
-vi.mock("@amiticia/baileys-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@amiticia/baileys-client")>()),
+vi.mock("../baileys/index.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../baileys/index.ts")>()),
   downloadMediaToFile: downloadMedia,
 }));
 vi.mock("../transcribe/preprocess.ts", () => ({ toFlacMono16k: async (b: Buffer) => b }));

@@ -1,8 +1,8 @@
 import http, { type Server } from "node:http";
-import type { ConnectionState } from "@amiticia/baileys-client";
 import type { Logger } from "pino";
 import QRCode from "qrcode";
 import type { AppKeys } from "./app-keys.ts";
+import type { ConnectionState } from "./baileys/index.ts";
 import { CLOCK_RESETTING_STATUSES, LIVE_STATUSES } from "./connection-status.ts";
 import { readNonNegativeNumber } from "./env-config.ts";
 import { createRouter, type Route } from "./http-router.ts";
@@ -181,7 +181,7 @@ export function createQrServer(
    * When the socket was last observed in a clock-resetting status. Sampled on
    * each `/health` request — the endpoint Docker polls every 30s — rather than
    * pushed from the connection hooks, because `connectionState` is an object
-   * owned and mutated by baileys-client, so there is no transition callback to
+   * owned and mutated by src/baileys, so there is no transition callback to
    * hang a timestamp off. Sampling makes the reported downtime lag reality by
    * at most one poll interval, and it lags in the safe direction: the last
    * *observed* good moment is never later than the real one.

@@ -23,8 +23,6 @@ services:
   whatsapp-mcp:
     build:
       context: .
-      additional_contexts:
-        baileys: ../baileys-client
     ports:
       - "3001:3001"
       - "39002:39002"

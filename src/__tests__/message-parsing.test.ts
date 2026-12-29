@@ -1,6 +1,6 @@
-import type { WAMessage } from "@amiticia/baileys-client";
-import { extractMediaInfo, parseMessage } from "@amiticia/baileys-client";
 import { describe, expect, it } from "vitest";
+import type { WAMessage } from "../baileys/index.ts";
+import { extractMediaInfo, parseMessage } from "../baileys/index.ts";
 
 function makeWAMsg(overrides: Partial<WAMessage> = {}): WAMessage {
   return {

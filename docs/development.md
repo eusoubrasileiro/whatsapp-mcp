@@ -1,22 +1,11 @@
 # Development
 
-## Setup: two sibling repositories
-
-`whatsapp-mcp` depends on [`baileys-client`](https://github.com/eusoubrasileiro/baileys-client)
-through `link:../baileys-client` (npm name `@amiticia/baileys-client`), so both repos must be
-cloned side by side:
+## Setup
 
 ```bash
-git clone https://github.com/eusoubrasileiro/baileys-client.git
 git clone https://github.com/eusoubrasileiro/whatsapp-mcp.git
-(cd baileys-client && pnpm install && pnpm build)
 cd whatsapp-mcp && pnpm install
 ```
-
-Without the built sibling, `pnpm typecheck` fails with `TS2307: Cannot find module
-'@amiticia/baileys-client'` and the suites that import it (`message-parsing.test.ts`,
-`whatsapp-concurrency.test.ts`) fail. That is the missing checkout, not a regression. The
-same constraint is why there is no hosted CI yet.
 
 Node.js 24 (`.nvmrc`) — `--experimental-strip-types` runs the TypeScript directly, and
 `better-sqlite3` is a native module built against the active Node.
@@ -148,6 +137,7 @@ model call when it is missing. The groups:
 |---|---|
 | Hooks, review and mutation-gate scripts, lint/commit/knip config, quality baseline | An agent that can edit the gate can delete the gate |
 | Send guards — `send-guard.ts`, `recipient.ts`, `ack-bus.ts`, `ack-errors.ts`, `baileys/lid.ts`, `baileys/sender.ts` | Weakening them re-opens "success reported, message never sent" |
+| WhatsApp connection — `baileys/connection.ts`, `baileys/connection-handler.ts`, `baileys/reconnection-strategy.ts` | A mistake leaves a line offline or clears its pairing; tried with a test number, attended |
 | Anti-ban policy — `send-policy.ts`, `send-blocklist.ts`, `cold-contact.ts`, `send-pacer.ts`, `send-typing.ts`, `env-config.ts`, `db/inbound-history.ts`, `db/send-blocklist-store.ts` | These stand between an agent and an account restriction |
 | Data layer — `db/schema.ts`, `database.ts`, `db/ddl.ts` | Mistakes corrupt the message store |
 | Operator scripts — `backup.sh`, `restore.sh`, `merge-db.sh` | Destructive against `/data` |
@@ -160,10 +150,12 @@ When you change the module, change this table in the same commit.
 
 `pnpm dispatch <slug>` creates `.claude/worktrees/<slug>` on branch `agent/<slug>` and requires
 a task plan at `.claude/plans/<slug>.md`, which it copies into the worktree as `.claude/PLAN.md`. The worktree gets a **symlinked `node_modules`** from the
-parent checkout because `link:../baileys-client` cannot resolve two directories deeper —
-don't run `pnpm install` inside it. Tear down with `pnpm dispatch:cleanup --slug <slug>
-[--force]`. (A worktree created as a sibling of this repo, e.g. `../whatsapp-mcp-feature`,
-resolves the link normally and can `pnpm install`.)
+parent checkout — don't run `pnpm install` inside it. Tear down with
+`pnpm dispatch:cleanup --slug <slug> [--force]`.
+
+A worktree whose `package.json` still names a sibling checkout predates `src/baileys/`. To
+bring it up to date: commit in it, merge `main` into its branch, then replace its
+`node_modules` link with an install of its own or a new link to the parent's.
 
 ## Behavioral probes
 

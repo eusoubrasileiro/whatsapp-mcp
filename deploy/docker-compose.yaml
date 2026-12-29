@@ -12,7 +12,7 @@
 # existing Traefik attached to the external `network_public` network, with a `websecure`
 # entrypoint and a certresolver named `myresolver`. Adjust the labels if yours differ.
 #
-# Image: build it from this repo plus the sibling baileys-client (README.md → Deployment).
+# Image: build it from this repository alone (README.md → Deployment).
 # The maintainers publish ghcr.io/amiticia-autosys/whatsapp-mcp (private); retag your own
 # build to the same name or change `image:` below. The hub is the same image with another
 # command.

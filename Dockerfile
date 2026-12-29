@@ -1,34 +1,19 @@
 # syntax=docker/dockerfile:1.7
-# Build with BuildKit from whatsapp-mcp/:
-#   docker build --build-context baileys=../baileys-client -t wa-mcp:latest .
-#
-# The `baileys` build context is the sibling baileys-client repo. pnpm's
-# `link:../baileys-client` in package.json resolves to /app/baileys-client
-# inside the image after the COPY steps below.
+# Build with BuildKit from the repository root:
+#   docker build -t wa-mcp:latest .
 #
 # We use node:24-slim (Debian) instead of alpine because better-sqlite3 ships
 # prebuilt binaries for glibc but not musl — alpine would force a full native
 # compile (+3-5min + python3/make/g++ in the build-deps stage).
 
-# ── Stage 1: build @amiticia/baileys-client (needs dev deps for tsup) ──
-FROM node:24-slim AS baileys-builder
-WORKDIR /app/baileys-client
-RUN corepack enable
-COPY --from=baileys package.json pnpm-lock.yaml ./
-RUN pnpm install --frozen-lockfile
-COPY --from=baileys . ./
-RUN pnpm build
-
-# ── Stage 2: install whatsapp-mcp prod deps (better-sqlite3 uses prebuilt binary) ──
+# ── Stage 1: install prod deps (better-sqlite3 uses prebuilt binary) ──
 FROM node:24-slim AS whatsapp-deps
-WORKDIR /app
 RUN corepack enable
-COPY --from=baileys-builder /app/baileys-client /app/baileys-client
 WORKDIR /app/whatsapp-mcp
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile --prod
 
-# ── Stage 3: runtime ──
+# ── Stage 2: runtime ──
 FROM node:24-slim AS runtime
 RUN apt-get update \
     && apt-get install -y --no-install-recommends tini wget ca-certificates sqlite3 ffmpeg \
@@ -41,8 +26,7 @@ RUN groupadd --system --gid 10010 wamcp \
        --shell /usr/sbin/nologin wamcp
 WORKDIR /app/whatsapp-mcp
 
-# Bring over the linked baileys-client + whatsapp-mcp node_modules (incl. better-sqlite3 native binding).
-COPY --from=whatsapp-deps /app/baileys-client /app/baileys-client
+# Bring over node_modules (incl. better-sqlite3 native binding).
 COPY --from=whatsapp-deps /app/whatsapp-mcp/node_modules ./node_modules
 COPY --from=whatsapp-deps /app/whatsapp-mcp/package.json ./package.json
 

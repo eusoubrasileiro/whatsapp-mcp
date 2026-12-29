@@ -1,5 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import pLimit from "p-limit";
+import type P from "pino";
+import { logAckErrors } from "./ack-errors.ts";
 import {
   type BaileysClientConfig,
   type ConnectionState,
@@ -14,10 +17,7 @@ import {
   sendMediaMessage,
   sendTextMessage,
   startConnection,
-} from "@amiticia/baileys-client";
-import pLimit from "p-limit";
-import type P from "pino";
-import { logAckErrors } from "./ack-errors.ts";
+} from "./baileys/index.ts";
 import { createConnectionNotifier, resolvePublicQrUrl } from "./connection-notifier.ts";
 import {
   getMetaValue,

@@ -1,7 +1,7 @@
 import pino from "pino";
 import { describe, expect, it } from "vitest";
 
-// Contract tests pinning the pino API consumed by baileys-client.
+// Contract tests pinning the pino API consumed by src/baileys.
 // Must stay green across pino 9 → 10.
 
 type CapturedLine = {
@@ -24,7 +24,7 @@ function makeCapturingLogger(level = "info") {
   return { logger, lines };
 }
 
-describe("pino logger contract (baileys-client)", () => {
+describe("pino logger contract (src/baileys)", () => {
   it("pino default export is a factory function", () => {
     expect(typeof pino).toBe("function");
   });

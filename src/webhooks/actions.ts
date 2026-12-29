@@ -1,7 +1,7 @@
 /**
  * Application-layer actions for webhook subscriptions. Decoupled from the
  * WhatsApp socket (depends only on the registry) so these are testable without
- * `@amiticia/baileys-client`. MCP tools delegate here.
+ * the WhatsApp client. MCP tools delegate here.
  */
 
 import { addSubscription, listSubscriptions, removeSubscription } from "./registry.ts";

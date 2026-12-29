@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # cleanup-worktrees.sh — whatsapp-mcp (single-package MCP server) variant
 #
-# Adapted from libs/baileys-client/scripts/cleanup-worktrees.sh. No Postgres DB
-# to drop — just remove the worktree, optionally delete the branch (only if
+# No Postgres DB to drop — just remove the worktree, optionally delete the branch (only if
 # merged into main, or --force). The node_modules symlink dispatch creates is
 # removed with the worktree.
 #

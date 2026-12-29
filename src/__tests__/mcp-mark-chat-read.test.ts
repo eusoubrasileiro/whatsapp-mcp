@@ -8,7 +8,7 @@ vi.mock("../database.ts", async (importOriginal) => {
   };
 });
 
-// Inline stub avoids importOriginal resolving @amiticia/baileys-client (not present in CI).
+// Inline stub: no importOriginal, so the real adapter and its WhatsApp client are never loaded.
 vi.mock("../whatsapp.ts", () => ({
   socketState: { socket: null as any },
   connectionState: {
