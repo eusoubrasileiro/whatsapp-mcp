@@ -194,6 +194,7 @@ describe("GET /internal/media", () => {
     media(GROUP, { file_length: 1001 });
     media(GROUP, { file_length: 1000 });
     saved(GROUP);
+    media(GROUP, { timestamp: new Date(NOW.getTime() - 30 * DAY) });
     media(GROUP, { timestamp: new Date(NOW.getTime() - 32 * DAY) });
     media(GROUP, { media_type: "sticker" });
     media("1@newsletter");
@@ -202,7 +203,7 @@ describe("GET /internal/media", () => {
     const { body, put } = await start();
     await put({ id: idOf(NAMED), save: false });
 
-    expect((await body()).not_saved).toEqual({ files: 5, gone: 1, failed: 1, too_big: 1 });
+    expect((await body()).not_saved).toEqual({ files: 6, gone: 1, failed: 1, too_big: 1 });
   });
 
   it("shows one person under two addresses as one chat", async () => {
@@ -215,6 +216,16 @@ describe("GET /internal/media", () => {
     expect((await body()).chats).toEqual([
       expect.objectContaining({ id: idOf(NAMED), files: 2, bytes: 200, last4: "1234" }),
     ]);
+  });
+
+  it("adds the last four digits only to a chat that has no name", async () => {
+    storeContact({ jid: NUMBERED, name: "Ana" });
+    message(NUMBERED);
+    const { body } = await start();
+
+    const [chat] = (await body()).chats;
+    expect(chat?.name).toBe("Ana");
+    expect(chat).not.toHaveProperty("last4");
   });
 
   it("leaks no JID, phone number or newsletter, in the answers or the log", async () => {
