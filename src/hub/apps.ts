@@ -1,4 +1,5 @@
 import type { HubInstance } from "./config.ts";
+import { callInstance } from "./instance-call.ts";
 
 /** How long the hub waits for an instance to answer about its connected apps. */
 const APPS_TIMEOUT_MS = 10_000;
@@ -70,30 +71,9 @@ export function createAppsClient(options: AppsClientOptions): AppsClient {
   const timeoutMs = options.timeoutMs ?? APPS_TIMEOUT_MS;
 
   /** The status and JSON body of one call, or `null` when it could not be made or read. */
-  async function call(
-    label: string,
-    path: string,
-    body?: Record<string, string>,
-  ): Promise<{ status: number; data: unknown } | null> {
-    const instance = instances.find((candidate) => candidate.label === label);
-    if (!instance) return null;
-    try {
-      const res = await fetch(`${instance.baseUrl}${path}`, {
-        method: body ? "POST" : "GET",
-        headers: {
-          authorization: `Bearer ${secret}`,
-          ...(body ? { "content-type": "application/json" } : {}),
-        },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-        // A redirect would carry the secret somewhere the operator never configured.
-        redirect: "error",
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      const data: unknown = await res.json().catch(() => null);
-      return { status: res.status, data };
-    } catch {
-      return null;
-    }
+  async function call(label: string, path: string, body?: Record<string, string>) {
+    const answer = await callInstance({ secret, instances, label, path, body, timeoutMs });
+    return answer.status === null ? null : answer;
   }
 
   return {

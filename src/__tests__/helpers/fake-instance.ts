@@ -24,6 +24,12 @@ export interface FakeInstance {
   setUnlinkAnswer(status: number, body: unknown): void;
   /** Every request `POST /internal/unlink` has received, in order. */
   unlinkRequests: { method: string; authorization: string | undefined }[];
+  /** What `GET /internal/media` answers next. Starts as 404: an instance too old to have it. */
+  setMediaAnswer(status: number, body: unknown): void;
+  /** What `POST /internal/media/chat` answers next. */
+  setSwitchAnswer(status: number, body: unknown): void;
+  /** Every request the media routes have received, in order. */
+  mediaRequests: { method: string; authorization: string | undefined; body: string }[];
   /** How many requests each path has received. */
   hits: { health: number; qr: number };
   close(): Promise<void>;
@@ -38,6 +44,13 @@ export async function startFakeInstance(
   let hang = false;
   let unlinkAnswer = { status: 200, body: { unlinked: true } as unknown };
   const unlinkRequests: FakeInstance["unlinkRequests"] = [];
+  let mediaAnswer = { status: 404, body: {} as unknown };
+  let switchAnswer = { status: 404, body: {} as unknown };
+  const mediaRequests: FakeInstance["mediaRequests"] = [];
+  const answer = (res: http.ServerResponse, { status, body }: typeof mediaAnswer) => {
+    res.writeHead(status, { "content-type": "application/json" });
+    res.end(typeof body === "string" ? body : JSON.stringify(body));
+  };
   const hits = { health: 0, qr: 0 };
 
   const server: Server = http.createServer((req, res) => {
@@ -45,6 +58,22 @@ export async function startFakeInstance(
     else if (req.url === "/qr.png") hits.qr += 1;
     else if (req.url === "/internal/unlink") {
       unlinkRequests.push({ method: req.method ?? "", authorization: req.headers.authorization });
+    }
+    if (req.url?.startsWith("/internal/media")) {
+      let body = "";
+      req.on("data", (chunk) => {
+        body += chunk;
+      });
+      req.on("end", () => {
+        mediaRequests.push({
+          method: req.method ?? "",
+          authorization: req.headers.authorization,
+          body,
+        });
+        if (hang) return;
+        answer(res, req.url === "/internal/media" ? mediaAnswer : switchAnswer);
+      });
+      return;
     }
     if (hang) return;
 
@@ -84,6 +113,13 @@ export async function startFakeInstance(
     setUnlinkAnswer(status, body) {
       unlinkAnswer = { status, body };
     },
+    setMediaAnswer(status, body) {
+      mediaAnswer = { status, body };
+    },
+    setSwitchAnswer(status, body) {
+      switchAnswer = { status, body };
+    },
+    mediaRequests,
     unlinkRequests,
     hits,
     close: () =>
