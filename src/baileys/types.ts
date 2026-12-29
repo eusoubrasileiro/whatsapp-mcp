@@ -18,7 +18,7 @@ export type ConnectionStatus =
   | "syncing"
   | "connected";
 
-export type SyncProgress = {
+type SyncProgress = {
   chats: number;
   contacts: number;
   messages: number;

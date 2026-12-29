@@ -3,7 +3,7 @@ import { fetchLatestBaileysVersion } from "@whiskeysockets/baileys";
 
 export type WaVersion = [number, number, number];
 
-export interface TextResponse {
+interface TextResponse {
   status: number;
   body: string;
 }
@@ -38,7 +38,7 @@ const SW_HEADERS: Record<string, string> = {
   "sec-fetch-mode": "navigate",
 };
 
-export const httpsGetText: GetText = (url, headers, timeoutMs) =>
+const httpsGetText: GetText = (url, headers, timeoutMs) =>
   new Promise((resolve, reject) => {
     const req = https.get(url, { headers, timeout: timeoutMs }, (res) => {
       let body = "";
