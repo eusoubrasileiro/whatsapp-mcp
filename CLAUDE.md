@@ -75,6 +75,7 @@ src/
 ├── store-copy.ts, store-copy-cli.ts   operator tool: one number's objects from one store to another; imports only `minio` and `node:` modules
 ├── instance-identity.ts   which line this server is (INSTANCE_LABEL) — instructions, status, send results
 ├── qr-server.ts, upload-server.ts, http-router.ts   side HTTP servers (qr-server = the status port)
+├── internal-route.ts, media-routes.ts   hub-only routes on the status port; media list and per-chat switch
 ├── hub/               the hub page: a separate program, imports nothing from the WhatsApp side
 ├── monitoring.ts, inbound-bus.ts, stream/   reactive monitoring + follow_chat WebSocket
 ├── webhooks/          outbound inbound-message push (HMAC/Bearer)
@@ -105,8 +106,8 @@ src/
   (`src/instance-identity.ts`: the instructions paragraph, the send-result suffix) is
   model-facing — change it only on purpose, with the tests that pin it. Without
   `INSTANCE_LABEL` every output must stay exactly as it was.
-- **The hub shows the last 4 digits of a number, never more**, and never a token, a JID or a
-  number's `/health` body. `src/hub/**` may import only itself, `ntfy.ts` and
+- **The hub shows the last 4 digits of a number, never more**; a chat's name may be shown behind
+  the PIN. Never a token, a JID, a full phone number or a number's `/health` body. `src/hub/**` may import only itself, `ntfy.ts` and
   `instance-identity.ts` (a test pins the import graph), and a number's status port is never
   routed publicly.
 - Edits to files listed in `scripts/lib/critical-paths.mjs` (guards, data layer, hooks,
