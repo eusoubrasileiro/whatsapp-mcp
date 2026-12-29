@@ -499,6 +499,33 @@ describe("executeDownloadMedia", () => {
       expect(putMedia).not.toHaveBeenCalled();
     });
 
+    const audio = () => makeMediaMessage({ mimetype: "audio/ogg", media_type: "audio" });
+
+    it("transcribes a voice note larger than the inline limit", async () => {
+      vi.mocked(downloadMedia).mockImplementation(writes(big, "ogg"));
+      vi.mocked(getMessageById).mockReturnValue(audio() as never);
+      vi.mocked(toFlacMono16k).mockResolvedValue(Buffer.from("flac"));
+      vi.mocked(transcribeAudio).mockResolvedValue({
+        text: "olá",
+        model: "m",
+        provider: "groq",
+        duration_s: 1,
+      });
+      await call();
+      expect(vi.mocked(toFlacMono16k).mock.calls[0]?.[0].equals(big)).toBe(true);
+    });
+
+    it("does not inline audio larger than the limit", async () => {
+      vi.mocked(downloadMedia).mockImplementation(writes(big, "ogg"));
+      vi.mocked(getMessageById).mockReturnValue(audio() as never);
+      const result = await executeDownloadMedia(logger, {
+        message_id: "msg-001",
+        chat_jid: "5511@s.whatsapp.net",
+        transcribe: false,
+      });
+      expect(result.content.map((c) => c.type)).toEqual(["resource_link", "text"]);
+    });
+
     it.each([
       ["far over", big],
       ["exactly at", big.subarray(0, 5_242_880)],
