@@ -40,6 +40,8 @@ test("flags the send guards, data layer and operator scripts", () => {
     "src/recipient.ts",
     "src/ack-bus.ts",
     "src/ack-errors.ts",
+    "src/baileys/lid.ts",
+    "src/baileys/sender.ts",
     "src/db/schema.ts",
     "src/database.ts",
     "scripts/backup.sh",
