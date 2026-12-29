@@ -78,6 +78,9 @@ import { getMediaBytes, publicUrlFor, putMedia } from "../storage.ts";
 import { toFlacMono16k } from "../transcribe/preprocess.ts";
 import { transcribeAudio } from "../transcribe/whisper.ts";
 import { downloadMedia } from "../whatsapp.ts";
+import { memoryStore, tempData, writes } from "./helpers/media.ts";
+
+let data: ReturnType<typeof tempData>;
 
 const logger = pino({ level: "silent" });
 
@@ -105,19 +108,18 @@ function makeMediaMessage(overrides: Record<string, unknown> = {}) {
 describe("executeDownloadMedia", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    data = tempData();
     vi.mocked(putMedia).mockResolvedValue({
       key: "t/default/5511@s.whatsapp.net/msg-001.jpg",
       url: "https://media.example.com/t/default/5511@s.whatsapp.net/msg-001.jpg",
     });
-    vi.mocked(downloadMedia).mockResolvedValue({
-      buffer: Buffer.from("fake-image-bytes"),
-      mimetype: "image/jpeg",
-      ext: "jpg",
-    });
+    vi.mocked(downloadMedia).mockImplementation(writes(Buffer.from("fake-image-bytes"), "jpg"));
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.clearAllMocks();
+    expect(await data.leftovers()).toEqual([]);
+    data.remove();
   });
 
   // Test 4: image <5MB returns imageContent block + resource_link + text
@@ -148,11 +150,7 @@ describe("executeDownloadMedia", () => {
 
   // Test 5: PDF returns resource_link only, no inline content
   it("PDF returns resource_link + text only (no inline block)", async () => {
-    vi.mocked(downloadMedia).mockResolvedValue({
-      buffer: Buffer.from("pdf-bytes"),
-      mimetype: "application/pdf",
-      ext: "pdf",
-    });
+    vi.mocked(downloadMedia).mockImplementation(writes(Buffer.from("pdf-bytes"), "pdf"));
     vi.mocked(putMedia).mockResolvedValue({
       key: "t/default/5511@s.whatsapp.net/msg-001.pdf",
       url: "https://media.example.com/t/default/5511@s.whatsapp.net/msg-001.pdf",
@@ -200,11 +198,7 @@ describe("executeDownloadMedia", () => {
 
   // Edge: audio with transcribe:false returns audio block (regression — pre-feature behavior)
   it("audio + transcribe=false returns audio block + resource_link + text", async () => {
-    vi.mocked(downloadMedia).mockResolvedValue({
-      buffer: Buffer.from("ogg-bytes"),
-      mimetype: "audio/ogg",
-      ext: "ogg",
-    });
+    vi.mocked(downloadMedia).mockImplementation(writes(Buffer.from("ogg-bytes"), "ogg"));
     vi.mocked(putMedia).mockResolvedValue({
       key: "t/default/5511@s.whatsapp.net/msg-001.ogg",
       url: "https://media.example.com/t/default/5511@s.whatsapp.net/msg-001.ogg",
@@ -244,11 +238,7 @@ describe("executeDownloadMedia", () => {
 
   // G1 — video under inline limit must NOT be inlined (only image/* and audio/* are inlineable)
   it("video under inline limit returns resource_link + text only (no inline block)", async () => {
-    vi.mocked(downloadMedia).mockResolvedValue({
-      buffer: Buffer.from("mp4-bytes"),
-      mimetype: "video/mp4",
-      ext: "mp4",
-    });
+    vi.mocked(downloadMedia).mockImplementation(writes(Buffer.from("mp4-bytes"), "mp4"));
     vi.mocked(putMedia).mockResolvedValue({
       key: "t/default/5511@s.whatsapp.net/msg-001.mp4",
       url: "https://media.example.com/t/default/5511@s.whatsapp.net/msg-001.mp4",
@@ -268,11 +258,7 @@ describe("executeDownloadMedia", () => {
   // G2 — image over MEDIA_INLINE_MAX_BYTES must skip inline image block
   it("image over MEDIA_INLINE_MAX_BYTES skips the inline image block", async () => {
     const big = 10 * 1024 * 1024; // 10 MB > default 5 MB limit
-    vi.mocked(downloadMedia).mockResolvedValue({
-      buffer: Buffer.alloc(16),
-      mimetype: "image/jpeg",
-      ext: "jpg",
-    });
+    vi.mocked(downloadMedia).mockImplementation(writes(Buffer.alloc(16), "jpg"));
     vi.mocked(putMedia).mockResolvedValue({
       key: "t/default/5511@s.whatsapp.net/msg-001.jpg",
       url: "https://media.example.com/t/default/5511@s.whatsapp.net/msg-001.jpg",
@@ -291,11 +277,7 @@ describe("executeDownloadMedia", () => {
   // ── New: transcribe / describe behavior on download_media ─────────────────
 
   it("audio + transcribe default (true) returns <transcription> XML, no audioContent", async () => {
-    vi.mocked(downloadMedia).mockResolvedValue({
-      buffer: Buffer.from("ogg-bytes"),
-      mimetype: "audio/ogg",
-      ext: "ogg",
-    });
+    vi.mocked(downloadMedia).mockImplementation(writes(Buffer.from("ogg-bytes"), "ogg"));
     vi.mocked(putMedia).mockResolvedValue({
       key: "t/default/5511@s.whatsapp.net/msg-001.ogg",
       url: "https://media.example.com/t/default/5511@s.whatsapp.net/msg-001.ogg",
@@ -326,11 +308,7 @@ describe("executeDownloadMedia", () => {
   });
 
   it("ptt + transcribe default (true) is treated as audio", async () => {
-    vi.mocked(downloadMedia).mockResolvedValue({
-      buffer: Buffer.from("opus-bytes"),
-      mimetype: "audio/ogg; codecs=opus",
-      ext: "ogg",
-    });
+    vi.mocked(downloadMedia).mockImplementation(writes(Buffer.from("opus-bytes"), "ogg"));
     vi.mocked(putMedia).mockResolvedValue({
       key: "t/default/5511@s.whatsapp.net/msg-001.ogg",
       url: "https://media.example.com/k.ogg",
@@ -356,11 +334,7 @@ describe("executeDownloadMedia", () => {
   });
 
   it("image + describe=true returns <image_description> XML, no imageContent", async () => {
-    vi.mocked(downloadMedia).mockResolvedValue({
-      buffer: Buffer.from("jpg-bytes"),
-      mimetype: "image/jpeg",
-      ext: "jpg",
-    });
+    vi.mocked(downloadMedia).mockImplementation(writes(Buffer.from("jpg-bytes"), "jpg"));
     vi.mocked(putMedia).mockResolvedValue({
       key: "t/default/5511@s.whatsapp.net/msg-001.jpg",
       url: "https://media.example.com/x.jpg",
@@ -390,11 +364,7 @@ describe("executeDownloadMedia", () => {
   });
 
   it("image + describe omitted (default false) returns the standard imageContent block", async () => {
-    vi.mocked(downloadMedia).mockResolvedValue({
-      buffer: Buffer.from("jpg-bytes"),
-      mimetype: "image/jpeg",
-      ext: "jpg",
-    });
+    vi.mocked(downloadMedia).mockImplementation(writes(Buffer.from("jpg-bytes"), "jpg"));
     vi.mocked(putMedia).mockResolvedValue({
       key: "t/default/5511@s.whatsapp.net/msg-001.jpg",
       url: "https://media.example.com/x.jpg",
@@ -416,11 +386,7 @@ describe("executeDownloadMedia", () => {
   });
 
   it("document + transcribe=true is a no-op (returns resource_link, no LLM call)", async () => {
-    vi.mocked(downloadMedia).mockResolvedValue({
-      buffer: Buffer.from("pdf-bytes"),
-      mimetype: "application/pdf",
-      ext: "pdf",
-    });
+    vi.mocked(downloadMedia).mockImplementation(writes(Buffer.from("pdf-bytes"), "pdf"));
     vi.mocked(putMedia).mockResolvedValue({
       key: "t/default/5511@s.whatsapp.net/msg-001.pdf",
       url: "https://media.example.com/x.pdf",
@@ -475,11 +441,7 @@ describe("executeDownloadMedia", () => {
   // G3 — file_length === MEDIA_INLINE_MAX_BYTES skips inline (source uses strict <)
   it("file_length equal to MEDIA_INLINE_MAX_BYTES skips the inline block (strict <)", async () => {
     const limit = Number(process.env.MEDIA_INLINE_MAX_BYTES ?? 5_242_880);
-    vi.mocked(downloadMedia).mockResolvedValue({
-      buffer: Buffer.alloc(16),
-      mimetype: "image/jpeg",
-      ext: "jpg",
-    });
+    vi.mocked(downloadMedia).mockImplementation(writes(Buffer.alloc(16), "jpg"));
     vi.mocked(putMedia).mockResolvedValue({
       key: "t/default/5511@s.whatsapp.net/msg-001.jpg",
       url: "https://media.example.com/t/default/5511@s.whatsapp.net/msg-001.jpg",
@@ -492,5 +454,89 @@ describe("executeDownloadMedia", () => {
       chat_jid: "5511@s.whatsapp.net",
     });
     expect(result.content.every((c: any) => c.type !== "image")).toBe(true);
+  });
+
+  describe("through a temporary file", () => {
+    const big = Buffer.alloc(20 * 1024 * 1024, 7);
+    const document = (over: Record<string, unknown> = {}) =>
+      makeMediaMessage({
+        mimetype: "application/pdf",
+        media_type: "document",
+        file_length: big.length,
+        ...over,
+      });
+    const call = () =>
+      executeDownloadMedia(logger, { message_id: "msg-001", chat_jid: "5511@s.whatsapp.net" });
+
+    it("leaves no object and no unfinished parts when the upload is cut", async () => {
+      const store = memoryStore();
+      store.faults.cutAtPart = 2;
+      const real = await vi.importActual<typeof import("../storage.ts")>("../storage.ts");
+      vi.mocked(putMedia).mockImplementation(real.putMedia);
+      const { setStorageClient, resetStorageClient } = await import("../storage.ts");
+      setStorageClient(store.client);
+      vi.mocked(downloadMedia).mockImplementation(writes(big, "pdf"));
+      vi.mocked(getMessageById).mockReturnValue(document() as never);
+
+      await expect(call()).rejects.toThrow("upload cut");
+
+      expect([...store.objects, ...store.unfinished]).toEqual([]);
+      expect(updateMessageMediaObjectKey).not.toHaveBeenCalled();
+      resetStorageClient();
+    });
+
+    it("never stores a file that does not match its hash", async () => {
+      vi.mocked(downloadMedia).mockImplementation(writes(Buffer.from("other"), "pdf"));
+      vi.mocked(getMessageById).mockReturnValue(document({ file_sha256: "bm90IHRoaXM=" }) as never);
+      await expect(call()).rejects.toThrow("does not match its hash");
+      expect(putMedia).not.toHaveBeenCalled();
+    });
+
+    it("fails when the download does", async () => {
+      vi.mocked(downloadMedia).mockRejectedValue(new Error("Media download timed out"));
+      vi.mocked(getMessageById).mockReturnValue(document() as never);
+      await expect(call()).rejects.toThrow("timed out");
+      expect(putMedia).not.toHaveBeenCalled();
+    });
+
+    const audio = () => makeMediaMessage({ mimetype: "audio/ogg", media_type: "audio" });
+
+    it("transcribes a voice note larger than the inline limit", async () => {
+      vi.mocked(downloadMedia).mockImplementation(writes(big, "ogg"));
+      vi.mocked(getMessageById).mockReturnValue(audio() as never);
+      vi.mocked(toFlacMono16k).mockResolvedValue(Buffer.from("flac"));
+      vi.mocked(transcribeAudio).mockResolvedValue({
+        text: "olá",
+        model: "m",
+        provider: "groq",
+        duration_s: 1,
+      });
+      await call();
+      expect(vi.mocked(toFlacMono16k).mock.calls[0]?.[0].equals(big)).toBe(true);
+    });
+
+    it("does not inline audio larger than the limit", async () => {
+      vi.mocked(downloadMedia).mockImplementation(writes(big, "ogg"));
+      vi.mocked(getMessageById).mockReturnValue(audio() as never);
+      const result = await executeDownloadMedia(logger, {
+        message_id: "msg-001",
+        chat_jid: "5511@s.whatsapp.net",
+        transcribe: false,
+      });
+      expect(result.content.map((c) => c.type)).toEqual(["resource_link", "text"]);
+    });
+
+    it.each([
+      ["far over", big],
+      ["exactly at", big.subarray(0, 5_242_880)],
+    ])(
+      "does not inline a file %s the limit, whatever length the sender declared",
+      async (_, file) => {
+        vi.mocked(downloadMedia).mockImplementation(writes(file, "jpg"));
+        vi.mocked(getMessageById).mockReturnValue(makeMediaMessage({ file_length: 10 }) as never);
+        const result = await call();
+        expect(result.content.every((c) => c.type !== "image")).toBe(true);
+      },
+    );
   });
 });

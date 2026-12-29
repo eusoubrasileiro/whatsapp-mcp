@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { writeFile } from "node:fs/promises";
+import type { Readable } from "node:stream";
+import { buffer } from "node:stream/consumers";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { downloadMedia, transcribeAudio, describeImage } = vi.hoisted(() => ({
   downloadMedia: vi.fn(),
@@ -7,7 +10,7 @@ const { downloadMedia, transcribeAudio, describeImage } = vi.hoisted(() => ({
 }));
 vi.mock("@amiticia/baileys-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@amiticia/baileys-client")>()),
-  downloadMedia,
+  downloadMediaToFile: downloadMedia,
 }));
 vi.mock("../transcribe/preprocess.ts", () => ({ toFlacMono16k: async (b: Buffer) => b }));
 vi.mock("../transcribe/whisper.ts", async (importOriginal) => ({
@@ -24,6 +27,7 @@ import { transcribeOnce } from "../media-text.ts";
 import { setStorageClient } from "../storage.ts";
 import { NoSpeechError } from "../transcribe/whisper.ts";
 import { socketState, transcribeMediaMessage } from "../whatsapp.ts";
+import { tempData } from "./helpers/media.ts";
 
 const CHAT = "111@lid";
 const logger = pino({ level: "silent" });
@@ -52,16 +56,24 @@ const open = async (id: string, args = {}) => {
 };
 const read = (id: string) => formatDbMessageForJson(getMessageById(id, CHAT)!) as any;
 
+let data: ReturnType<typeof tempData>;
+afterEach(() => data.remove());
+
 beforeEach(() => {
   initializeDatabase(":memory:");
   process.env.S3_ENABLED = "true";
   const files = new Map<string, Buffer>();
   setStorageClient({
-    putObject: async (_b: string, key: string, data: Buffer) => files.set(key, data),
+    putObject: async (_b: string, key: string, data: Readable) =>
+      files.set(key, await buffer(data)),
     getObject: async (_b: string, key: string) => [files.get(key)],
   } as never);
   socketState.socket = {} as never;
-  downloadMedia.mockReset().mockResolvedValue(Buffer.from("bytes"));
+  data = tempData();
+  downloadMedia.mockReset().mockImplementation(async (_socket, _params, _logger, { path }) => {
+    await writeFile(path, "bytes");
+    return { bytes: 5 };
+  });
   transcribeAudio
     .mockReset()
     .mockResolvedValue({ text: "O orçamento ficou pronto", model: "whisper", duration_s: 7 });
@@ -88,6 +100,12 @@ describe("a transcript is made once and kept", () => {
     expect([x, y]).toEqual(["O orçamento ficou pronto", "O orçamento ficou pronto"]);
     expect(await open("a")).toContain("O orçamento ficou pronto");
     expect(transcribeAudio).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends the voice note's own bytes, for a webhook or follow_chat too", async () => {
+    receive("a");
+    await transcribeMediaMessage(getMessageById("a", CHAT)!, logger);
+    expect(transcribeAudio.mock.calls[0]?.[0].buffer).toEqual(Buffer.from("bytes"));
   });
 
   it("reads in its own field, apart from typed text, and search finds what was said", async () => {

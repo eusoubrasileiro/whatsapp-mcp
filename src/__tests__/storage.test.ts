@@ -1,5 +1,12 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { ClientRequest, createServer } from "node:http";
+import https from "node:https";
+import { type AddressInfo, createServer as createTcpServer } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { Readable } from "node:stream";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ensureBucketReady,
   getMediaBytes,
@@ -10,6 +17,14 @@ import {
   resetStorageClient,
   setStorageClient,
 } from "../storage.ts";
+import { memoryStore } from "./helpers/media.ts";
+
+const files = mkdtempSync(path.join(tmpdir(), "wa-storage-test-"));
+const fileWith = (content: string | Buffer): string => {
+  const file = path.join(files, randomUUID());
+  writeFileSync(file, content);
+  return file;
+};
 
 function makeMockClient(
   overrides: {
@@ -37,11 +52,13 @@ const envKeys = [
   "S3_SKIP_POLICY",
   "S3_ENDPOINT",
   "S3_PORT",
+  "S3_USE_SSL",
   "MEDIA_PUBLIC_BASE_URL",
   "TENANT_ID",
 ];
 
 describe("storage", () => {
+  afterAll(() => rmSync(files, { recursive: true, force: true }));
   beforeEach(() => {
     for (const k of envKeys) savedEnv[k] = process.env[k];
     process.env.S3_BUCKET = "test-bucket";
@@ -66,14 +83,14 @@ describe("storage", () => {
   describe("putMedia", () => {
     it("computes key as t/{tenantId}/{sanitizedJid}/{msgId}.{ext}", async () => {
       const mock = makeMockClient();
-      setStorageClient(mock as MediaStorageClient);
+      setStorageClient(mock as unknown as MediaStorageClient);
 
       const { key } = await putMedia({
         chatJid: "5511900000007@s.whatsapp.net",
         messageId: "msg123",
         ext: "jpg",
         mimetype: "image/jpeg",
-        buffer: Buffer.from("fake"),
+        path: fileWith("fake"),
       });
 
       expect(key).toBe("t/default/5511900000007@s.whatsapp.net/msg123.jpg");
@@ -81,36 +98,35 @@ describe("storage", () => {
 
     it("sanitizes special characters in JID", async () => {
       const mock = makeMockClient();
-      setStorageClient(mock as MediaStorageClient);
+      setStorageClient(mock as unknown as MediaStorageClient);
 
       const { key } = await putMedia({
         chatJid: "group+abc!@g.us",
         messageId: "msg999",
         ext: "mp4",
         mimetype: "video/mp4",
-        buffer: Buffer.from("fake"),
+        path: fileWith("fake"),
       });
 
       expect(key).toBe("t/default/group_abc_@g.us/msg999.mp4");
     });
 
-    it("calls putObject with correct bucket, key, buffer, size, and content-type", async () => {
+    it("calls putObject with correct bucket, key, stream, size, and content-type", async () => {
       const mock = makeMockClient();
-      setStorageClient(mock as MediaStorageClient);
+      setStorageClient(mock as unknown as MediaStorageClient);
 
-      const buffer = Buffer.from("hello");
       await putMedia({
         chatJid: "123@s.whatsapp.net",
         messageId: "abc",
         ext: "jpg",
         mimetype: "image/jpeg",
-        buffer,
+        path: fileWith("hello"),
       });
 
       expect(mock.putObject).toHaveBeenCalledWith(
         "test-bucket",
         "t/default/123@s.whatsapp.net/abc.jpg",
-        buffer,
+        expect.any(Readable),
         5,
         { "Content-Type": "image/jpeg" },
       );
@@ -118,7 +134,7 @@ describe("storage", () => {
 
     it("uses tenantId from params when provided", async () => {
       const mock = makeMockClient();
-      setStorageClient(mock as MediaStorageClient);
+      setStorageClient(mock as unknown as MediaStorageClient);
 
       const { key } = await putMedia({
         tenantId: "acme",
@@ -126,7 +142,7 @@ describe("storage", () => {
         messageId: "abc",
         ext: "pdf",
         mimetype: "application/pdf",
-        buffer: Buffer.from("doc"),
+        path: fileWith("doc"),
       });
 
       expect(key).toMatch(/^t\/acme\//);
@@ -134,18 +150,182 @@ describe("storage", () => {
 
     it("returns url via publicUrlFor", async () => {
       const mock = makeMockClient();
-      setStorageClient(mock as MediaStorageClient);
+      setStorageClient(mock as unknown as MediaStorageClient);
 
       const { url } = await putMedia({
         chatJid: "123@s.whatsapp.net",
         messageId: "abc",
         ext: "jpg",
         mimetype: "image/jpeg",
-        buffer: Buffer.from("x"),
+        path: fileWith("x"),
       });
 
       expect(url).toBe("http://localhost:9000/test-bucket/t/default/123@s.whatsapp.net/abc.jpg");
     });
+  });
+
+  describe("putMedia of a file larger than one part", () => {
+    const MIB = 1024 * 1024;
+    const big = randomBytes(17 * MIB);
+    const put = () =>
+      putMedia({
+        chatJid: "1@lid",
+        messageId: "big",
+        ext: "bin",
+        mimetype: "application/octet-stream",
+        path: fileWith(big),
+      });
+
+    it("sends it in parts of 8 MiB, one at a time", async () => {
+      const store = memoryStore();
+      const sizes: number[] = [];
+      let sending = 0;
+      const client = store.client as unknown as MediaStorageClient;
+      const uploadPart = client.uploadPart.bind(client);
+      client.uploadPart = async (part, payload) => {
+        expect(++sending).toBe(1);
+        sizes.push(payload.length);
+        expect(part.headers["Content-Length"]).toBe(payload.length);
+        const done = await uploadPart(part, payload);
+        sending--;
+        return done;
+      };
+      setStorageClient(client);
+
+      const { key } = await put();
+
+      expect(sizes).toEqual([8 * MIB, 8 * MIB, MIB]);
+      expect(store.objects.get(key)?.equals(big)).toBe(true);
+    });
+
+    it("sends a file of exactly one part in a single request", async () => {
+      const mock = makeMockClient();
+      setStorageClient(mock as unknown as MediaStorageClient);
+
+      await putMedia({
+        chatJid: "1@lid",
+        messageId: "one-part",
+        ext: "bin",
+        mimetype: "application/octet-stream",
+        path: fileWith(big.subarray(0, 8 * MIB)),
+      });
+
+      expect(mock.putObject).toHaveBeenCalledOnce();
+    });
+
+    it("sends no empty part after a file that is a whole number of parts", async () => {
+      const store = memoryStore();
+      const client = store.client as unknown as MediaStorageClient;
+      const uploadPart = vi.spyOn(client, "uploadPart");
+      setStorageClient(client);
+
+      await putMedia({
+        chatJid: "1@lid",
+        messageId: "two-parts",
+        ext: "bin",
+        mimetype: "application/octet-stream",
+        path: fileWith(big.subarray(0, 16 * MIB)),
+      });
+
+      expect(uploadPart.mock.calls.map(([, payload]) => payload.length)).toEqual([
+        8 * MIB,
+        8 * MIB,
+      ]);
+    });
+
+    it("aborts an upload that fails halfway", async () => {
+      const store = memoryStore();
+      store.faults.cutAtPart = 2;
+      setStorageClient(store.client);
+      await expect(put()).rejects.toThrow("upload cut");
+      expect([...store.objects, ...store.unfinished]).toEqual([]);
+    });
+
+    it("gives up after two hours, and aborts", async () => {
+      const store = memoryStore();
+      const client = store.client as unknown as MediaStorageClient;
+      const stuck = vi.fn(() => new Promise<never>(() => {}));
+      client.uploadPart = stuck;
+      const abort = vi.spyOn(client, "abortMultipartUpload");
+      setStorageClient(client);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const failed = expect(put()).rejects.toThrow("took too long");
+      await vi.waitFor(() => expect(stuck).toHaveBeenCalled());
+      // A minute short of the limit: `vi.waitFor` has already moved the fake clock a little.
+      await vi.advanceTimersByTimeAsync(2 * 60 * 60_000 - 60_000);
+      // The abort follows the timer with no disk access in between, so it is seen at once.
+      expect(abort).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(60_000);
+      await failed;
+      vi.useRealTimers();
+      expect([...store.unfinished]).toEqual([]);
+    });
+
+    it("reports the upload's own error when the store cannot be told to abort", async () => {
+      const store = memoryStore();
+      store.faults.cutAtPart = 1;
+      const client = store.client as unknown as MediaStorageClient;
+      client.abortMultipartUpload = async () => {
+        throw new Error("gone");
+      };
+      setStorageClient(client);
+      await expect(put()).rejects.toThrow("upload cut");
+    });
+  });
+
+  it("gives up a store request that moves no byte for a minute", async () => {
+    const silent = createServer(() => {});
+    await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+    process.env.S3_ENDPOINT = "127.0.0.1";
+    process.env.S3_PORT = String((silent.address() as AddressInfo).port);
+    const waits: number[] = [];
+    const setTimeoutOfRequest = ClientRequest.prototype.setTimeout;
+    const spy = vi.spyOn(ClientRequest.prototype, "setTimeout").mockImplementation(function (
+      this: ClientRequest,
+      ms,
+      onTimeout,
+    ) {
+      waits.push(ms);
+      return setTimeoutOfRequest.call(this, 50, onTimeout);
+    });
+    try {
+      await expect(ensureBucketReady()).rejects.toThrow("stopped answering");
+      expect(waits).toContain(60_000);
+    } finally {
+      spy.mockRestore();
+      silent.closeAllConnections();
+      silent.close();
+    }
+  });
+
+  it.each([
+    ["true", true],
+    ["false", false],
+  ])("with S3_USE_SSL=%s speaks TLS: %s", async (useSsl, tls) => {
+    // The client's TLS agent encrypts either way, so the module asked is checked as well.
+    const overTls = vi.spyOn(https, "request");
+    let heard: number | undefined;
+    const listener = createTcpServer((socket) => {
+      socket.once("data", (chunk) => {
+        heard = (chunk as Buffer)[0];
+        socket.destroy();
+      });
+    });
+    await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
+    process.env.S3_USE_SSL = useSsl;
+    process.env.S3_ENDPOINT = "127.0.0.1";
+    process.env.S3_PORT = String((listener.address() as AddressInfo).port);
+    try {
+      await expect(
+        putUpload({ buffer: Buffer.from("x"), mimetype: "a/b", ext: "bin" }),
+      ).rejects.toThrow();
+      expect(heard).toBeDefined();
+      expect(heard === 0x16).toBe(tls); // 0x16 opens a TLS handshake
+      expect(overTls.mock.calls.length > 0).toBe(tls);
+    } finally {
+      overTls.mockRestore();
+      listener.close();
+    }
   });
 
   // ── putUpload ──────────────────────────────────────────────────────
@@ -153,7 +333,7 @@ describe("storage", () => {
   describe("putUpload", () => {
     it("writes to t/{tenantId}/uploads/{uuid}.{ext}", async () => {
       const mock = makeMockClient();
-      setStorageClient(mock as MediaStorageClient);
+      setStorageClient(mock as unknown as MediaStorageClient);
 
       const { key } = await putUpload({
         buffer: Buffer.from("fake"),
@@ -168,7 +348,7 @@ describe("storage", () => {
 
     it("calls putObject with bucket, key, buffer, size, content-type", async () => {
       const mock = makeMockClient();
-      setStorageClient(mock as MediaStorageClient);
+      setStorageClient(mock as unknown as MediaStorageClient);
 
       const buffer = Buffer.from("payload-bytes");
       const { key } = await putUpload({
@@ -184,7 +364,7 @@ describe("storage", () => {
 
     it("uses provided tenantId override", async () => {
       const mock = makeMockClient();
-      setStorageClient(mock as MediaStorageClient);
+      setStorageClient(mock as unknown as MediaStorageClient);
 
       const { key } = await putUpload({
         tenantId: "acme",
@@ -198,7 +378,7 @@ describe("storage", () => {
 
     it("returns url via publicUrlFor", async () => {
       const mock = makeMockClient();
-      setStorageClient(mock as MediaStorageClient);
+      setStorageClient(mock as unknown as MediaStorageClient);
 
       const { key, url } = await putUpload({
         buffer: Buffer.from("x"),
@@ -259,7 +439,7 @@ describe("storage", () => {
     it("treats 'TRUE' (uppercase) as true (case-insensitive)", async () => {
       process.env.S3_SKIP_POLICY = "TRUE";
       const mock = makeMockClient();
-      setStorageClient(mock as MediaStorageClient);
+      setStorageClient(mock as unknown as MediaStorageClient);
 
       await ensureBucketReady();
 
@@ -269,7 +449,7 @@ describe("storage", () => {
     it("treats 'True' (mixed case) as true", async () => {
       process.env.S3_SKIP_POLICY = "True";
       const mock = makeMockClient();
-      setStorageClient(mock as MediaStorageClient);
+      setStorageClient(mock as unknown as MediaStorageClient);
 
       await ensureBucketReady();
 
@@ -279,7 +459,7 @@ describe("storage", () => {
     it("treats any value other than 'true' (case variants) as false", async () => {
       process.env.S3_SKIP_POLICY = "yes";
       const mock = makeMockClient();
-      setStorageClient(mock as MediaStorageClient);
+      setStorageClient(mock as unknown as MediaStorageClient);
 
       await ensureBucketReady();
 
@@ -290,7 +470,7 @@ describe("storage", () => {
     it("uses default false when S3_SKIP_POLICY is unset", async () => {
       delete process.env.S3_SKIP_POLICY;
       const mock = makeMockClient();
-      setStorageClient(mock as MediaStorageClient);
+      setStorageClient(mock as unknown as MediaStorageClient);
 
       await ensureBucketReady();
 
@@ -304,7 +484,7 @@ describe("storage", () => {
   describe("ensureBucketReady", () => {
     it("creates bucket when it does not exist", async () => {
       const mock = makeMockClient({ bucketExists: vi.fn().mockResolvedValue(false) });
-      setStorageClient(mock as MediaStorageClient);
+      setStorageClient(mock as unknown as MediaStorageClient);
 
       await ensureBucketReady();
 
@@ -313,7 +493,7 @@ describe("storage", () => {
 
     it("does not create bucket when it already exists", async () => {
       const mock = makeMockClient({ bucketExists: vi.fn().mockResolvedValue(true) });
-      setStorageClient(mock as MediaStorageClient);
+      setStorageClient(mock as unknown as MediaStorageClient);
 
       await ensureBucketReady();
 
@@ -323,7 +503,7 @@ describe("storage", () => {
     it("applies public-read policy when S3_SKIP_POLICY=false", async () => {
       process.env.S3_SKIP_POLICY = "false";
       const mock = makeMockClient();
-      setStorageClient(mock as MediaStorageClient);
+      setStorageClient(mock as unknown as MediaStorageClient);
 
       await ensureBucketReady();
 
@@ -339,7 +519,7 @@ describe("storage", () => {
     it("skips policy when S3_SKIP_POLICY=true", async () => {
       process.env.S3_SKIP_POLICY = "true";
       const mock = makeMockClient();
-      setStorageClient(mock as MediaStorageClient);
+      setStorageClient(mock as unknown as MediaStorageClient);
 
       await ensureBucketReady();
 
@@ -355,7 +535,7 @@ describe("storage", () => {
         .fn()
         .mockResolvedValue(Readable.from([Buffer.from("hello "), Buffer.from("world")]));
       const mock = makeMockClient({ getObject });
-      setStorageClient(mock as MediaStorageClient);
+      setStorageClient(mock as unknown as MediaStorageClient);
 
       const out = await getMediaBytes("t/default/x/y.ogg");
 
