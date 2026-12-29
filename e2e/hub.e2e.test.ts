@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type E2eHub, runHubExpectingExit, startHub } from "./support/hub.ts";
 import { type E2eServer, startServer } from "./support/server.ts";
@@ -170,6 +171,8 @@ describe("with a session", () => {
     const body = await res.json();
 
     expect(res.status).toBe(200);
+    // The media facts are read on their own clock: they may or may not be there yet.
+    for (const instance of body.instances) delete instance.facts;
     expect(body).toEqual({
       instances: LABELS.map((label) => ({
         label,
@@ -215,6 +218,57 @@ describe("with a session", () => {
       expect(everything).not.toContain(hub.pin);
       expect(everything).not.toContain(INSTANCE_SECRET);
     }
+  });
+});
+
+describe("saving a chat's media", () => {
+  const GROUP = "120363000000000001@g.us";
+
+  /** One group with one saved file, written into the real server's database. */
+  function seedGroup(server: E2eServer): void {
+    const db = new Database(path.join(server.dataDir, "data", "whatsapp.db"));
+    try {
+      const at = new Date().toISOString();
+      db.prepare("INSERT INTO chats (jid, name, last_message_time) VALUES (?, ?, ?)").run(
+        GROUP,
+        "Project Falcon",
+        at,
+      );
+      db.prepare(
+        "INSERT INTO messages (id, chat_jid, timestamp, media_type, file_length, media_object_key) VALUES (?, ?, ?, 'document', 2000000, 'k')",
+      ).run("m1", GROUP, at);
+    } finally {
+      db.close();
+    }
+  }
+
+  it("lists a seeded chat, switches it off, and it is still off when read again", async () => {
+    seedGroup(servers.personal);
+    const cookie = await login();
+    const read = async () => {
+      const res = await fetch(`${hub.url}/_hub/media/personal.json`, { headers: { cookie } });
+      const text = await res.text();
+      expect(res.status).toBe(200);
+      expect(text).not.toContain(GROUP);
+      return JSON.parse(text);
+    };
+    const before = await read();
+    expect(before.saved).toEqual({ files: 1, bytes: 2_000_000 });
+    expect(before.chats).toMatchObject([{ name: "Project Falcon", kind: "group", save: true }]);
+
+    const res = await fetch(`${hub.url}/_hub/media/personal`, {
+      method: "POST",
+      headers: {
+        cookie,
+        origin: hub.url,
+        "content-type": "application/json",
+        "x-csrf-token": before.csrf,
+      },
+      body: JSON.stringify({ id: before.chats[0].id, save: false }),
+    });
+
+    expect(res.status).toBe(200);
+    expect((await read()).chats[0].save).toBe(false);
   });
 });
 
