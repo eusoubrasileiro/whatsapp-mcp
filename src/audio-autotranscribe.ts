@@ -19,6 +19,7 @@ import {
   transcribedSeconds,
 } from "./db/transcribe-queue.ts";
 import { readEnumValue, readNonNegativeNumber } from "./env-config.ts";
+import { TooLargeForTextError } from "./media-size.ts";
 import { transcribeOnce } from "./media-text.ts";
 import { getMediaBytes } from "./storage.ts";
 import { FfmpegError } from "./transcribe/preprocess.ts";
@@ -95,6 +96,7 @@ class BadAudio extends Error {
 
 function judge(err: unknown): Verdict {
   if (err instanceof BadAudio) return err.verdict;
+  if (err instanceof TooLargeForTextError) return "final";
   // No exit code: ffmpeg did not run at all, which says nothing about the audio.
   if (err instanceof FfmpegError) return err.code === undefined ? "pause" : "try";
   if (err instanceof TranscribeError) {

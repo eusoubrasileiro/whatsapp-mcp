@@ -22,6 +22,8 @@ export interface MediaRoutesOptions {
   /** Whether media is saved as it arrives, and the largest file that is. */
   autosave: boolean;
   maxBytes: number;
+  /** The largest file the disk takes now. Without it no file is waiting for space. */
+  largestThatFits?: () => number;
   transcription: { enabled: boolean; maxSeconds: number };
   /** A chat was switched on: its skipped files are due now. */
   onSwitchedOn: () => void;
@@ -63,6 +65,7 @@ export function mediaRoutes(media: MediaRoutesOptions, logger: Logger): Route[] 
       not_saved: data.countNotSaved({
         since: new Date(at.getTime() - RECENT_MS),
         maxBytes: media.maxBytes,
+        largestThatFits: media.largestThatFits?.() ?? Number.POSITIVE_INFINITY,
       }),
       transcription: {
         enabled: media.transcription.enabled,

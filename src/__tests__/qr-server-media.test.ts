@@ -150,7 +150,7 @@ describe("GET /internal/media", () => {
     expect(await body()).toEqual({
       autosave: true,
       saved: { files: 2, bytes: 900 },
-      not_saved: { files: 0, gone: 0, failed: 0, too_big: 0 },
+      not_saved: { files: 0, gone: 0, failed: 0, too_big: 0, no_space: 0 },
       transcription: { enabled: true, seconds: 672, max_seconds: 144_000 },
       chats: [
         {
@@ -203,7 +203,31 @@ describe("GET /internal/media", () => {
     const { body, put } = await start();
     await put({ id: idOf(NAMED), save: false });
 
-    expect((await body()).not_saved).toEqual({ files: 6, gone: 1, failed: 1, too_big: 1 });
+    expect((await body()).not_saved).toEqual({
+      files: 6,
+      gone: 1,
+      failed: 1,
+      too_big: 1,
+      no_space: 0,
+    });
+  });
+
+  it("says how many wait for disk space, apart from those over the owner's limit", async () => {
+    media(GROUP, { file_length: 600 });
+    media(GROUP, { file_length: 400 });
+    media(GROUP, { file_length: null, media_type: "document" });
+    media(GROUP, { file_length: 1001 });
+    const failed = media(GROUP, { file_length: 700 });
+    recordMediaSaveTry({ id: failed, chat_jid: GROUP }, { attempts: 6, ended: "failed" });
+    const { body } = await start({ largestThatFits: () => 500 });
+
+    expect((await body()).not_saved).toEqual({
+      files: 5,
+      gone: 0,
+      failed: 1,
+      too_big: 1,
+      no_space: 2,
+    });
   });
 
   it("shows one person under two addresses as one chat", async () => {
@@ -278,7 +302,7 @@ describe("GET /internal/media", () => {
     expect(await body()).toEqual({
       autosave: false,
       saved: { files: 0, bytes: 0 },
-      not_saved: { files: 0, gone: 0, failed: 0, too_big: 0 },
+      not_saved: { files: 0, gone: 0, failed: 0, too_big: 0, no_space: 0 },
       transcription: { enabled: false, seconds: 0, max_seconds: 0 },
       chats: [],
     });

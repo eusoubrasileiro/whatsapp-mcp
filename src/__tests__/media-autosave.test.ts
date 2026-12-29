@@ -1,11 +1,18 @@
 import { createHash, randomBytes } from "node:crypto";
-import { chmod, mkdir, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, stat, truncate, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { sql } from "drizzle-orm";
 import pino from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { executeDownloadMedia } from "../actions.ts";
-import { getMessageById, initializeDatabase, resetDatabase, storeMessage } from "../database.ts";
+import {
+  getDb,
+  getMessageById,
+  initializeDatabase,
+  resetDatabase,
+  storeMessage,
+} from "../database.ts";
 import { emitInbound, listenerCount, resetInboundBus } from "../inbound-bus.ts";
 import { createMediaAutosave, readMediaAutosaveEnv } from "../media-autosave.ts";
 import { fetchMedia, sweepMediaTmp } from "../media-fetch.ts";
@@ -212,6 +219,180 @@ describe("saving media as it arrives", () => {
   });
 });
 
+const MIB = 1024 * 1024;
+const GIB = 1024 * MIB;
+
+/** Downloads whose message id is listed wait until they are released. */
+function held(...ids: string[]) {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  downloadMedia.mockImplementation(async (request) => {
+    if (ids.includes(request.messageId)) await gate;
+    return writes(BYTES)(request);
+  });
+  return () => release();
+}
+/** Waits for what must happen, however loaded the machine is. */
+const eventually = (check: () => void) => vi.waitFor(check, { timeout: 20_000 });
+/** Time for what must not happen to happen. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+const tries = (id: string) =>
+  getDb().get(sql`SELECT media_save_attempts AS n FROM messages WHERE id = ${id}`);
+/** `id` minutes old, so that the order of arrival is plain. */
+const aged = (minutes: number) => ({ timestamp: new Date(NOW.getTime() - minutes * 60_000) });
+
+describe("files of any size", { timeout: 30_000 }, () => {
+  const byDefault = () => readMediaAutosaveEnv({ S3_ENABLED: "true" }).maxBytes;
+
+  it("saves a file over 16 MiB by default, and one of unknown size", async () => {
+    receive("large", { file_length: 200 * MIB });
+    receive("unknown", { file_length: null });
+    await saver({ maxBytes: byDefault() }).drain();
+    expect(savedKey("large")).not.toBeNull();
+    expect(savedKey("unknown")).not.toBeNull();
+  });
+
+  it("saves a file that an earlier limit skipped, without being told to", async () => {
+    receive("skipped", { file_length: 20 * MIB });
+    await saver({ maxBytes: 16 * MIB }).drain();
+    expect(downloadMedia).not.toHaveBeenCalled();
+    await saver({ maxBytes: byDefault() }).drain();
+    expect(savedKey("skipped")).not.toBeNull();
+  });
+
+  it("saves a small file that arrives during a large one before the large one ends", async () => {
+    const release = held("large");
+    receive("large", { file_length: 200 * MIB });
+    const s = saver({ maxBytes: byDefault() });
+    const first = s.drain();
+    await eventually(() => expect(asked()).toEqual(["large"]));
+
+    receive("small");
+    const second = s.drain();
+    await eventually(() => expect(savedKey("small")).not.toBeNull());
+    expect(savedKey("large")).toBeNull();
+
+    release();
+    await Promise.all([first, second]);
+    expect(savedKey("large")).not.toBeNull();
+  });
+
+  it.each(["document", "video"])(
+    "never has more than one large and one small download, a %s of unknown size being large",
+    async (mediaType) => {
+      const release = held("large", "unknown", "small", "other");
+      receive("large", { file_length: 17 * MIB, ...aged(1) });
+      receive("unknown", { file_length: null, media_type: mediaType, ...aged(2) });
+      receive("small", { file_length: 16 * MIB, ...aged(3) });
+      receive("other", { file_length: null, ...aged(4) });
+      const s = saver({ maxBytes: byDefault() });
+      const done = s.drain();
+      void s.drain();
+      await eventually(() => expect(asked()).toHaveLength(2));
+      await settle();
+      expect(asked().sort()).toEqual(["large", "small"]);
+      release();
+      await done;
+    },
+  );
+
+  it("skips only what does not fit on the disk, without using a try, and says so once", async () => {
+    const warn = vi.fn();
+    let free = 5 * GIB + 100 * MIB;
+    receive("too-big", { file_length: 60 * MIB, ...aged(1) });
+    receive("fits", { file_length: 40 * MIB, ...aged(2) });
+    const s = saver({
+      maxBytes: byDefault(),
+      freeBytes: async () => free,
+      logger: { warn, error: vi.fn() } as never,
+    });
+    await s.drain();
+    await s.drain();
+    expect(asked()).toEqual(["fits"]);
+    expect(tries("too-big")).toEqual({ n: null });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toMatchObject({ msgId: "too-big" });
+
+    free = 6 * GIB;
+    await s.drain();
+    expect(savedKey("too-big")).not.toBeNull();
+  });
+
+  it.each([
+    ["document", 5 * GIB + 3 * GIB],
+    ["video", 5 * GIB + 3 * GIB],
+    ["ptt", 5 * GIB + 20 * MIB],
+  ])("counts a stated size that is missing for a %s", async (mediaType, free) => {
+    receive("unknown", { file_length: null, media_type: mediaType });
+    await saver({ freeBytes: async () => free }).drain();
+    expect(downloadMedia).not.toHaveBeenCalled();
+  });
+
+  it("reserves the space of a download until it ends", async () => {
+    const release = held("large");
+    receive("large", { file_length: 100 * MIB });
+    const s = saver({ maxBytes: byDefault(), freeBytes: async () => 5 * GIB + 210 * MIB });
+    const first = s.drain();
+    await eventually(() => expect(asked()).toEqual(["large"]));
+
+    receive("small", { file_length: 10 * MIB });
+    void s.drain();
+    await settle();
+    expect(asked()).toEqual(["large"]);
+
+    release();
+    await first;
+    await s.drain();
+    expect(savedKey("small")).not.toBeNull();
+  });
+
+  it("aborts a download that outgrows its stated size when the disk runs low", async () => {
+    let free = 100 * GIB;
+    const warn = vi.fn();
+    downloadMedia.mockImplementationOnce(async ({ path: target, signal }) => {
+      await writeFile(target, "");
+      free = GIB;
+      await truncate(target, 65 * MIB);
+      await new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason));
+      });
+      return { ext: "bin" };
+    });
+    receive("liar");
+    const s = saver({
+      freeBytes: async () => free,
+      logger: { warn, error: vi.fn() } as never,
+    });
+    await s.drain();
+    expect(asked()).toEqual(["liar"]);
+    expect(store.objects.size).toBe(0);
+    expect(await data.leftovers()).toEqual([]);
+    expect(tries("liar")).toEqual({ n: null });
+    expect(warn).toHaveBeenCalledTimes(1);
+
+    free = 100 * GIB;
+    await s.drain();
+    expect(savedKey("liar")).not.toBeNull();
+  });
+
+  it("stops both lanes while the store is down", async () => {
+    const release = held("large");
+    receive("large", { file_length: 200 * MIB });
+    receive("large-2", { file_length: 200 * MIB, ...aged(5) });
+    receive("small", aged(2));
+    store.faults.down = true;
+    const s = saver({ maxBytes: byDefault() });
+    const done = s.drain();
+    // The small lane has failed on the store once its try is written.
+    await eventually(() => expect(tries("small")).toEqual({ n: 1 }));
+    release();
+    await done;
+    expect(asked().sort()).toEqual(["large", "small"]);
+  });
+});
+
 describe("one download for everybody", () => {
   it("shares a download that is already running", async () => {
     receive("a");
@@ -390,12 +571,20 @@ describe("settings", () => {
   it("is on with a media store, off without one or when turned off, and a typo keeps it on", () => {
     expect(readMediaAutosaveEnv({ S3_ENABLED: "true" })).toEqual({
       enabled: true,
-      maxBytes: 16 * 1024 * 1024,
+      maxBytes: Number.POSITIVE_INFINITY,
     });
     expect(readMediaAutosaveEnv({}).enabled).toBe(false);
     expect(readMediaAutosaveEnv({ S3_ENABLED: "true", MEDIA_AUTOSAVE: "OFF" }).enabled).toBe(false);
     expect(readMediaAutosaveEnv({ S3_ENABLED: "true", MEDIA_AUTOSAVE: "nope" }).enabled).toBe(true);
     expect(readMediaAutosaveEnv({ MEDIA_AUTOSAVE_MAX_MB: "5" }).maxBytes).toBe(5 * 1024 * 1024);
-    expect(readMediaAutosaveEnv({ MEDIA_AUTOSAVE_MAX_MB: "0" }).maxBytes).toBe(16 * 1024 * 1024);
   });
+
+  it.each([undefined, "", "0", "banana", "-5"])(
+    "has no size limit when MEDIA_AUTOSAVE_MAX_MB is %j",
+    (value) => {
+      expect(readMediaAutosaveEnv({ MEDIA_AUTOSAVE_MAX_MB: value }).maxBytes).toBe(
+        Number.POSITIVE_INFINITY,
+      );
+    },
+  );
 });

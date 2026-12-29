@@ -38,16 +38,19 @@ export interface FactsView {
   transcribed: string | null;
   /** How many files failed to save: the only missing ones a person can do something about. */
   unsaved: number;
+  /** How many wait for disk space, which a person can free. */
+  no_space: number;
 }
 
 export function factsView(facts: MediaFacts, t: Strings): FactsView {
   const { saved, not_saved: missing, transcription } = facts;
-  const explained = missing.gone + missing.failed + missing.too_big;
+  const explained = missing.gone + missing.failed + missing.too_big + missing.no_space;
   const reasons = (
     [
       [missing.too_big, t.facts.tooBig],
       [missing.gone, t.facts.gone],
       [missing.failed, t.facts.failed],
+      [missing.no_space, t.facts.noSpace],
       [missing.files - explained, t.facts.waiting],
     ] as const
   )
@@ -69,5 +72,6 @@ export function factsView(facts: MediaFacts, t: Strings): FactsView {
           })
         : spoken,
     unsaved: missing.failed,
+    no_space: missing.no_space,
   };
 }

@@ -203,6 +203,7 @@ describe("the facts on a number's card", () => {
       not_saved: "3 files: 2 too large, 1 already removed by WhatsApp",
       transcribed: "12 min of 40 h",
       unsaved: 0,
+      no_space: 0,
     });
   });
 
@@ -231,6 +232,7 @@ describe("the facts on a number's card", () => {
       not_saved: null,
       transcribed: null,
       unsaved: 0,
+      no_space: 0,
     });
   });
 
@@ -248,6 +250,7 @@ describe("the facts on a number's card", () => {
       not_saved: "4 files: 1 failed to save, 3 waiting to be saved",
       transcribed: "1 h 5 min",
       unsaved: 1,
+      no_space: 0,
     });
   });
 
@@ -256,6 +259,7 @@ describe("the facts on a number's card", () => {
     ["too_big", 0, "2 files: 2 too large"],
     ["failed", 2, "2 files: 2 failed to save"],
     ["waiting", 0, "2 files: 2 waiting to be saved"],
+    ["no_space", 0, "2 files: 2 waiting for disk space"],
   ] as const)(
     "counts for the top line only the files that failed (%s)",
     async (reason, unsaved, sentence) => {
@@ -271,6 +275,20 @@ describe("the facts on a number's card", () => {
       expect(await facts(h, cookie)).toMatchObject({ not_saved: sentence, unsaved });
     },
   );
+
+  it("says files that wait for disk space once, and for the top line", async () => {
+    fake.setMediaAnswer(
+      200,
+      mediaAnswer({ not_saved: { files: 5, gone: 0, failed: 0, too_big: 0, no_space: 3 } }),
+    );
+    const { h, cookie } = await start();
+
+    expect(await facts(h, cookie)).toMatchObject({
+      not_saved: "5 files: 3 waiting for disk space, 2 waiting to be saved",
+      unsaved: 0,
+      no_space: 3,
+    });
+  });
 
   it("are read once a minute, kept for ten without an answer, then left out", async () => {
     const { h, cookie } = await start();

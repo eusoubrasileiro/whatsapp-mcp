@@ -102,6 +102,12 @@ beforeEach(() => {
   setStorageClient({
     putObject: async (_bucket: string, key: string, data: Readable) =>
       stored.set(key, await buffer(data)),
+    statObject: async (_bucket: string, key: string) => {
+      if (storeError) throw storeError;
+      const file = stored.get(key);
+      if (!file) throw Object.assign(new Error("Not Found"), { code: "NotFound" });
+      return { size: file.length };
+    },
     getObject: async (_bucket: string, key: string) => {
       if (storeError) throw storeError;
       const file = stored.get(key);

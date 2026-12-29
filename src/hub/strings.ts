@@ -15,6 +15,7 @@ export const en = {
     waitingQr: '"{label}" is waiting for you to scan its QR code',
     notConnected: '"{label}" is not connected',
     unsaved: '"{label}" has files that could not be saved',
+    noSpace: '"{label}" has files waiting for disk space',
     more: "{sentence} (and {n} more)",
   },
   facts: {
@@ -26,6 +27,7 @@ export const en = {
     tooBig: "{n} too large",
     gone: "{n} already removed by WhatsApp",
     failed: "{n} failed to save",
+    noSpace: "{n} waiting for disk space",
     waiting: "{n} waiting to be saved",
     hours: "{h} h",
     ofLimit: "{used} of {limit}",
@@ -185,6 +187,7 @@ const ptBR: Strings = {
     waitingQr: '"{label}" está esperando você escanear o QR code',
     notConnected: '"{label}" não está conectado',
     unsaved: '"{label}" tem arquivos que não puderam ser salvos',
+    noSpace: '"{label}" tem arquivos esperando espaço em disco',
     more: "{sentence} (e mais {n})",
   },
   facts: {
@@ -196,6 +199,7 @@ const ptBR: Strings = {
     tooBig: "{n} grandes demais",
     gone: "{n} já removidos pelo WhatsApp",
     failed: "{n} com falha ao salvar",
+    noSpace: "{n} esperando espaço em disco",
     waiting: "{n} esperando para salvar",
     hours: "{h} h",
     ofLimit: "{used} de {limit}",

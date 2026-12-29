@@ -3,6 +3,9 @@ services:
   minio:
     image: rustfs/rustfs:latest
     command: server /data --console-address ":9001"
+    # The ceiling a number's store has in production, with no swap to hide behind.
+    mem_limit: 512m
+    memswap_limit: 512m
     ports:
       - "127.0.0.1:9000:9000"
       - "127.0.0.1:9001:9001"

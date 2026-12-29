@@ -897,7 +897,7 @@ describe("the top line", () => {
     renderHubPage({ nonce: NONCE, views, publicUrl: PUBLIC_URL, t });
   const top = (page: string) => /<p class="summary" id="summary">(.*?)<\/p>/.exec(page)?.[1];
   const connected = (label: string) => view({ label });
-  const missing = (reason: "gone" | "failed" | "too_big" | "waiting") =>
+  const missing = (reason: "gone" | "failed" | "too_big" | "no_space" | "waiting") =>
     view({
       label: "c",
       facts: {
@@ -907,6 +907,7 @@ describe("the top line", () => {
           gone: 0,
           failed: 0,
           too_big: 0,
+          no_space: 0,
           ...(reason === "waiting" ? {} : { [reason]: 1 }),
         },
         transcription: { enabled: false, seconds: 0, max_seconds: 0 },
@@ -939,6 +940,14 @@ describe("the top line", () => {
     expect(top(render([unsaved]))).toContain("has files that could not be saved");
   });
 
+  it("asks for a person when files wait for disk space", () => {
+    const page = render([missing("no_space")]);
+
+    expect(top(page)).toContain('href="#card-c"');
+    expect(top(page)).toContain("has files waiting for disk space");
+    expect(englishLeaks(render([missing("no_space")], stringsFor("pt-BR")))).toEqual([]);
+  });
+
   it.each(["gone", "too_big", "waiting"] as const)(
     "stays quiet when a person can do nothing about a file (%s), and the card still says it",
     (reason) => {
@@ -967,7 +976,7 @@ describe("the media parts of a card", () => {
   const withFacts = view({
     facts: {
       saved: { files: 2, bytes: 2_000_000 },
-      not_saved: { files: 0, gone: 0, failed: 0, too_big: 0 },
+      not_saved: { files: 0, gone: 0, failed: 0, too_big: 0, no_space: 0 },
       transcription: { enabled: true, seconds: 0, max_seconds: 3600 },
     },
   });
@@ -1027,6 +1036,7 @@ describe("the page's script and the media facts", () => {
     not_saved: null,
     transcribed: "0 min",
     unsaved: 0,
+    no_space: 0,
   };
 
   it("fills the row, shows only the facts that apply, and hides it without a reading", async () => {
@@ -1060,6 +1070,7 @@ describe("the page's script and the media facts", () => {
     [{ state: "waiting_qr" }, '"b" is waiting for you to scan its QR code'],
     [{ state: "down" }, '"b" is not connected'],
     [{ facts: { ...facts, unsaved: 2 } }, '"b" has files that could not be saved'],
+    [{ facts: { ...facts, no_space: 2 } }, '"b" has files waiting for disk space'],
   ])("links to the card that needs a person (%o)", async (over, sentence) => {
     const b = view({ label: "b", ...(over as Partial<InstanceView>) });
     const rig = runScript(["empresa"], [status(view(), b)]);
@@ -1077,24 +1088,28 @@ describe("the page's script and the media facts", () => {
     ["too_big", "2 numbers connected"],
     ["waiting", "2 numbers connected"],
     ["failed", '"b" has files that could not be saved'],
-  ] as const)("asks for a person only for files that failed (%s)", async (reason, sentence) => {
-    const counts = { files: 1, gone: 0, failed: 0, too_big: 0 };
-    const view_ = factsView(
-      {
-        saved: { files: 1, bytes: 1 },
-        not_saved: reason === "waiting" ? counts : { ...counts, [reason]: 1 },
-        transcription: { enabled: false, seconds: 0, max_seconds: 0 },
-      },
-      en,
-    );
-    const b = { ...view({ label: "b" }), facts: view_ } as unknown as InstanceView;
-    const rig = runScript(["empresa"], [status(view(), b)]);
+    ["no_space", '"b" has files waiting for disk space'],
+  ] as const)(
+    "asks for a person only for files that failed or lack space (%s)",
+    async (reason, sentence) => {
+      const counts = { files: 1, gone: 0, failed: 0, too_big: 0, no_space: 0 };
+      const view_ = factsView(
+        {
+          saved: { files: 1, bytes: 1 },
+          not_saved: reason === "waiting" ? counts : { ...counts, [reason]: 1 },
+          transcription: { enabled: false, seconds: 0, max_seconds: 0 },
+        },
+        en,
+      );
+      const b = { ...view({ label: "b" }), facts: view_ } as unknown as InstanceView;
+      const rig = runScript(["empresa"], [status(view(), b)]);
 
-    await rig.tick();
+      await rig.tick();
 
-    const line = rig.summary.links[0]?.textContent ?? rig.summary.textContent;
-    expect(line).toBe(sentence);
-  });
+      const line = rig.summary.links[0]?.textContent ?? rig.summary.textContent;
+      expect(line).toBe(sentence);
+    },
+  );
 
   it("says it is connecting, and counts the others that need a person", async () => {
     const rig = runScript(

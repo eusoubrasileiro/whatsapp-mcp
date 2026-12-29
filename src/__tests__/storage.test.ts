@@ -40,6 +40,7 @@ function makeMockClient(
     bucketExists: overrides.bucketExists ?? vi.fn().mockResolvedValue(false),
     makeBucket: overrides.makeBucket ?? vi.fn().mockResolvedValue(undefined),
     setBucketPolicy: overrides.setBucketPolicy ?? vi.fn().mockResolvedValue(undefined),
+    statObject: vi.fn().mockResolvedValue({ size: 7 }),
     getObject:
       overrides.getObject ?? vi.fn().mockResolvedValue(Readable.from([Buffer.from("default")])),
   };

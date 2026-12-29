@@ -49,6 +49,7 @@ async function main() {
       mcpLogger,
       waLogger,
       onMediaSwitchedOn: () => void autosave?.drain(),
+      largestMediaThatFits: () => autosave?.largestThatFits() ?? Number.POSITIVE_INFINITY,
     });
   } catch (error: any) {
     mcpLogger.fatal({ err: error }, "Failed during initialization or MCP server startup");

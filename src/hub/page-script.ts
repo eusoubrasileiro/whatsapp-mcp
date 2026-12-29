@@ -95,14 +95,15 @@ function patchFacts(card, facts) {
   });
 }
 function summarize(list) {
-  var waiting = [], down = [], unsaved = [], starting = false;
+  var waiting = [], down = [], unsaved = [], full = [], starting = false;
   list.forEach(function (v) {
     if (v.state === "waiting_qr") waiting.push([v.label, T.summary.waitingQr]);
     else if (v.state === "down" || v.state === "disconnected" || v.state === "mismatch") down.push([v.label, T.summary.notConnected]);
     else if (v.facts && v.facts.unsaved > 0) unsaved.push([v.label, T.summary.unsaved]);
+    else if (v.facts && v.facts.no_space > 0) full.push([v.label, T.summary.noSpace]);
     if (v.state === "starting") starting = true;
   });
-  var needs = waiting.concat(down, unsaved);
+  var needs = waiting.concat(down, unsaved, full);
   if (needs.length) {
     var sentence = fill(needs[0][1], { label: needs[0][0] });
     return { text: needs.length > 1 ? fill(T.summary.more, { sentence: sentence, n: needs.length - 1 }) : sentence, label: needs[0][0] };

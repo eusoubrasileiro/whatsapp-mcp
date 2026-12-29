@@ -14,6 +14,7 @@ import type { Logger } from "pino";
 
 import { getContactName, getLatestMessage, getMessageById } from "./database.ts";
 import { fetchMedia } from "./media-fetch.ts";
+import { assertTextSize, fitsText, TooLargeForTextError } from "./media-size.ts";
 import { describeOnce, transcribeOnce } from "./media-text.ts";
 import { publicUrlFor } from "./storage.ts";
 import { downloadMedia, socketState } from "./whatsapp.ts";
@@ -131,18 +132,24 @@ export async function executeDownloadMedia(waLogger: Logger, params: DownloadMed
     }
   } else {
     const inline = mimetype.startsWith("image/") || mimetype.startsWith("audio/");
+    let size = 0;
+    const wantsText = shouldTranscribe || shouldDescribe;
     const fetched = await fetchMedia(message, {
       download: downloadMedia,
       logger: waLogger,
       store: true,
       // The declared length is the sender's word, so the file's own size is checked too.
-      bytes: (size) =>
-        shouldTranscribe ||
-        shouldDescribe ||
-        (inline && fileLength < MEDIA_INLINE_MAX_BYTES && size < MEDIA_INLINE_MAX_BYTES),
+      bytes: (fileSize) => {
+        size = fileSize;
+        if (wantsText) return fitsText(fileSize);
+        return inline && fileLength < MEDIA_INLINE_MAX_BYTES && fileSize < MEDIA_INLINE_MAX_BYTES;
+      },
     });
     if (!fetched.stored) throw fetched.storeError;
-    bytes = async () => fetched.buffer as Buffer;
+    bytes = async () => {
+      assertTextSize(size);
+      return fetched.buffer as Buffer;
+    };
     downloaded = fetched.buffer;
     ext = fetched.ext;
     url = fetched.stored.url;
@@ -168,33 +175,34 @@ export async function executeDownloadMedia(waLogger: Logger, params: DownloadMed
   };
   const textBlock = { type: "text" as const, text: metaText };
 
-  // Audio + transcribe → return XML transcription instead of audio bytes.
-  if (shouldTranscribe) {
-    const result = await transcribeOnce(message, bytes, waLogger);
-    const xml = renderTranscription({
-      message_id,
-      chat_jid,
-      model: result.model,
-      duration_s: result.duration_s,
-      text: result.text,
-    });
-    return {
-      content: [{ type: "text" as const, text: xml }, resLink, textBlock],
-    };
-  }
-
-  // Image + describe → return XML description instead of inline image.
-  if (shouldDescribe) {
-    const result = await describeOnce(message, { bytes, mimetype }, waLogger);
-    const xml = renderImageDescription({
-      message_id,
-      chat_jid,
-      model: result.model,
-      text: result.text,
-    });
-    return {
-      content: [{ type: "text" as const, text: xml }, resLink, textBlock],
-    };
+  if (shouldTranscribe || shouldDescribe) {
+    let xml: string;
+    try {
+      if (shouldTranscribe) {
+        // Audio + transcribe → return XML transcription instead of audio bytes.
+        const result = await transcribeOnce(message, bytes, waLogger);
+        xml = renderTranscription({
+          message_id,
+          chat_jid,
+          model: result.model,
+          duration_s: result.duration_s,
+          text: result.text,
+        });
+      } else {
+        // Image + describe → return XML description instead of inline image.
+        const result = await describeOnce(message, { bytes, mimetype }, waLogger);
+        xml = renderImageDescription({
+          message_id,
+          chat_jid,
+          model: result.model,
+          text: result.text,
+        });
+      }
+    } catch (err) {
+      if (!(err instanceof TooLargeForTextError)) throw err;
+      xml = err.message;
+    }
+    return { content: [{ type: "text" as const, text: xml }, resLink, textBlock] };
   }
 
   if (mimetype.startsWith("image/") && downloaded) {

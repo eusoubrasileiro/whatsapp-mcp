@@ -10,7 +10,7 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import type { MediaType } from "@amiticia/baileys-client";
 import type { Logger } from "pino";
@@ -42,6 +42,8 @@ export interface MediaDownloadRequest {
   fromMe: boolean;
   /** When false, an expired file is reported as such instead of asking the phone to upload it again. */
   askPhone?: boolean;
+  /** Aborting it ends the download. */
+  signal?: AbortSignal;
 }
 
 /** `downloadMedia` of `whatsapp.ts`, handed in so this module does not depend on the connection. */
@@ -58,6 +60,11 @@ export interface FetchMediaOptions {
   /** Put the file in the media store and record its key on the message. */
   store: boolean;
   askPhone?: boolean;
+  /**
+   * Asked while a download runs, each time its file has grown by another 64 MiB: false ends the
+   * download with {@link NoRoomError}.
+   */
+  room?: () => Promise<boolean>;
   /** Asked with the size of the file: true to get its bytes in memory. */
   bytes?: (size: number) => boolean;
 }
@@ -85,6 +92,15 @@ interface Shared {
   stored?: Promise<{ key: string; url: string }> | undefined;
 }
 
+const CHECK_ROOM_EVERY_BYTES = 64 * 1024 * 1024;
+const WATCH_MS = 200;
+
+export class NoRoomError extends Error {
+  constructor() {
+    super("The disk has no room for the rest of this file");
+  }
+}
+
 const inFlight = new Map<string, Shared>();
 
 const tmpDir = (): string =>
@@ -96,6 +112,47 @@ async function makeTmpDir(): Promise<void> {
     await mkdir(dir, { recursive: true, mode: 0o700 });
   } catch (cause) {
     throw new Error(`Media cannot be saved: ${dir} is not writable`, { cause });
+  }
+}
+
+/** The bytes written so far: the file itself and the partial files beside it. */
+async function bytesOnDisk(target: string): Promise<number> {
+  const names = await readdir(path.dirname(target));
+  const sizes = await Promise.all(
+    names
+      .filter((name) => name.startsWith(path.basename(target)))
+      // A partial file may be renamed between the listing and the look.
+      .map((name) =>
+        stat(path.join(path.dirname(target), name)).then(
+          (s) => s.size,
+          () => 0,
+        ),
+      ),
+  );
+  return sizes.reduce((sum, size) => sum + size, 0);
+}
+
+/** Run a download, ending it when `room` says that the disk cannot take more. */
+async function whileThereIsRoom<T>(
+  target: string,
+  room: (() => Promise<boolean>) | undefined,
+  download: (signal?: AbortSignal) => Promise<T>,
+): Promise<T> {
+  if (!room) return download();
+  const abort = new AbortController();
+  let checkAt = CHECK_ROOM_EVERY_BYTES;
+  const watch = async () => {
+    const written = await bytesOnDisk(target);
+    if (written < checkAt) return;
+    checkAt = written + CHECK_ROOM_EVERY_BYTES;
+    if (!(await room())) abort.abort(new NoRoomError());
+  };
+  // A reading that fails ends nothing: the next one decides.
+  const timer = setInterval(() => void watch().catch(() => {}), WATCH_MS);
+  try {
+    return await download(abort.signal);
+  } finally {
+    clearInterval(timer);
   }
 }
 
@@ -165,25 +222,28 @@ function startDownload(id: string, msg: FetchableMedia, options: FetchMediaOptio
 async function downloadTo(
   target: string,
   msg: FetchableMedia,
-  { download, logger, askPhone = true }: FetchMediaOptions,
+  { download, logger, askPhone = true, room }: FetchMediaOptions,
 ): Promise<Downloaded> {
   if (!msg.media_key || !msg.direct_path || !msg.media_type) {
     throw new Error(`Message ${msg.id} has no downloadable media.`);
   }
   await makeTmpDir();
-  const { ext } = await download({
-    path: target,
-    logger,
-    mediaKey: msg.media_key,
-    directPath: msg.direct_path,
-    mediaUrl: msg.media_url ?? null,
-    mediaType: msg.media_type as MediaType,
-    mimetype: msg.mimetype ?? null,
-    chatJid: msg.chat_jid,
-    messageId: msg.id,
-    fromMe: Boolean(msg.is_from_me),
-    askPhone,
-  });
+  const { ext } = await whileThereIsRoom(target, room, (signal) =>
+    download({
+      path: target,
+      logger,
+      mediaKey: msg.media_key as string,
+      directPath: msg.direct_path as string,
+      mediaUrl: msg.media_url ?? null,
+      mediaType: msg.media_type as MediaType,
+      mimetype: msg.mimetype ?? null,
+      chatJid: msg.chat_jid,
+      messageId: msg.id,
+      fromMe: Boolean(msg.is_from_me),
+      askPhone,
+      ...(signal ? { signal } : {}),
+    }),
+  );
   const { size } = await stat(target);
   if (msg.file_sha256) {
     const hash = createHash("sha256");

@@ -53,6 +53,8 @@ export interface StartServersDeps {
   waLogger: Logger;
   /** A chat was switched to save its media: wake the autosaver, which the caller owns. */
   onMediaSwitchedOn?: () => void;
+  /** Asked of the autosaver, which the caller owns: the largest file the disk takes now. */
+  largestMediaThatFits?: () => number;
 }
 
 export interface RunningServers {
@@ -168,6 +170,7 @@ export async function startServers(deps: StartServersDeps): Promise<RunningServe
             maxSeconds: transcription.maxHours * 3600,
           },
           onSwitchedOn: deps.onMediaSwitchedOn ?? (() => {}),
+          ...(deps.largestMediaThatFits ? { largestThatFits: deps.largestMediaThatFits } : {}),
         }
       : null,
   });

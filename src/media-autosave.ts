@@ -5,15 +5,26 @@
  * phone has the file, and the copy it uploads again usually cannot be decrypted, so the time to
  * save is on arrival. The phone is never asked from here.
  *
- * One file at a time, newest first: a live message goes before the backlog. The backlog is
+ * Two lanes, each one file at a time, newest first: files over 16 MiB in one, the others beside
+ * them, so a large file never delays a small one. A live message goes before the backlog, which is
  * whatever arrived while the server was down, came in a history sync, or predates this feature.
+ *
+ * A file is downloaded only when the disk keeps 5 GiB free with it on it. Its space is reserved
+ * while it downloads; one that does not fit waits, without using a try.
  */
 
 import type { Logger } from "pino";
-import { nextMediaToSave, type PendingMedia, recordMediaSaveTry } from "./db/media-queue.ts";
+import {
+  type Lane,
+  mediaTooBigForDisk,
+  nextMediaToSave,
+  type PendingMedia,
+  recordMediaSaveTry,
+} from "./db/media-queue.ts";
 import { readEnumValue, readNonNegativeNumber } from "./env-config.ts";
 import { subscribeInbound } from "./inbound-bus.ts";
-import { fetchMedia, type MediaDownloader } from "./media-fetch.ts";
+import { fetchMedia, type MediaDownloader, NoRoomError } from "./media-fetch.ts";
+import { largestThatFits, MIN_FREE_BYTES } from "./media-size.ts";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -25,14 +36,12 @@ const MAX_AGE_MS = 31 * DAY;
 const RETRY_AFTER_MS = [MINUTE, 5 * MINUTE, 30 * MINUTE, 120 * MINUTE, 720 * MINUTE];
 /** WhatsApp's file server: link expired, never there, removed. */
 const GONE_STATUS = new Set([403, 404, 410]);
-const MIN_FREE_BYTES = 5 * 1024 * MIB;
-/** What the store takes inside its default memory ceiling; a larger file can get it killed. */
-const DEFAULT_MAX_MIB = 16;
 const LIVE_MS = 10 * MINUTE;
 const TICK_MS = 30_000;
 
 export interface MediaAutosaveSettings {
   enabled: boolean;
+  /** Infinity unless the owner set a limit. */
   maxBytes: number;
 }
 
@@ -48,7 +57,7 @@ export function readMediaAutosaveEnv(
   return {
     enabled: env.S3_ENABLED === "true" && wanted === "on",
     maxBytes:
-      (readNonNegativeNumber(env.MEDIA_AUTOSAVE_MAX_MB, DEFAULT_MAX_MIB) || DEFAULT_MAX_MIB) * MIB,
+      (readNonNegativeNumber(env.MEDIA_AUTOSAVE_MAX_MB, 0) || Number.POSITIVE_INFINITY) * MIB,
   };
 }
 
@@ -69,97 +78,150 @@ export interface MediaAutosave {
   stop(): void;
   /** Save everything that is due now. A call while one is running joins it. */
   drain(): Promise<void>;
+  /** The largest file the disk took at the last look; Infinity before the first. */
+  largestThatFits(): number;
 }
 
 export function createMediaAutosave(deps: MediaAutosaveDeps): MediaAutosave {
   const { logger, isConnected, now = () => new Date(), backlogPauseMs = 2000 } = deps;
-  let running: Promise<void> | null = null;
+  const running: Partial<Record<Lane, Promise<void>>> = {};
+  const endPause: Partial<Record<Lane, () => void>> = {};
   let stopped = false;
+  /** Set when the store fails; the next wake-up clears it. */
+  let halted = false;
   let timer: ReturnType<typeof setInterval> | undefined;
   let unsubscribe: (() => void) | undefined;
-  let endPause: (() => void) | undefined;
   let diskWarned = false;
+  let lastFree = Number.POSITIVE_INFINITY;
+  /** Disk space the downloads in progress will take. */
+  let reserved = 0;
+  /** Messages already reported as waiting for disk space. */
+  const reported = new Set<string>();
 
-  const next = (): PendingMedia | null =>
-    nextMediaToSave({
+  const readDisk = async (): Promise<number> => {
+    lastFree = await deps.freeBytes();
+    const low = lastFree < MIN_FREE_BYTES;
+    if (low && !diskWarned) logger.error("Media is not being saved: less than 5 GiB of disk free");
+    diskWarned = low;
+    return lastFree;
+  };
+
+  const reportWaiting = (msgId: string): void => {
+    if (reported.has(msgId)) return;
+    reported.add(msgId);
+    logger.warn({ msgId }, "Media not saved yet: it waits for disk space");
+  };
+
+  /**
+   * The next file of a lane that fits, its space reserved. `aborted` are the ones that ran out of
+   * room in this run, which wait for the next check.
+   */
+  const take = async (lane: Lane, aborted: string[]): Promise<PendingMedia | null> => {
+    const free = await readDisk();
+    // No await from here to the reservation, or both lanes could count the same space.
+    const fits = largestThatFits(free, reserved);
+    const due = {
       now: now(),
       since: new Date(now().getTime() - MAX_AGE_MS),
       maxBytes: deps.maxBytes,
-    });
-
-  const diskHasRoom = async (): Promise<boolean> => {
-    const low = (await deps.freeBytes()) < MIN_FREE_BYTES;
-    if (low && !diskWarned) logger.error("Media is not being saved: less than 5 GiB of disk free");
-    diskWarned = low;
-    return !low;
+      lane,
+    };
+    // A full disk has been reported above, once for all of them.
+    if (!diskWarned) {
+      for (const id of mediaTooBigForDisk({ ...due, fits: largestThatFits(free) })) {
+        reportWaiting(id);
+      }
+    }
+    const item = nextMediaToSave({ ...due, fits, except: aborted });
+    if (item) reserved += 2 * item.size;
+    return item;
   };
 
-  /** Returns false when saving should stop until the next wake-up. */
-  const saveOne = async ({ message, attempts }: PendingMedia): Promise<boolean> => {
+  const failed = ({ message, attempts }: PendingMedia, err: unknown): void => {
+    const tried = attempts + 1;
+    const status = (err as { output?: { statusCode?: number } })?.output?.statusCode;
+    const wait = RETRY_AFTER_MS[attempts];
+    if (status !== undefined && GONE_STATUS.has(status)) {
+      recordMediaSaveTry(message, { attempts: tried, ended: "gone" });
+    } else if (wait === undefined) {
+      recordMediaSaveTry(message, { attempts: tried, ended: "failed" });
+    } else {
+      recordMediaSaveTry(message, { attempts: tried, nextAt: new Date(now().getTime() + wait) });
+    }
+    logger.warn({ msgId: message.id, status, tried, err }, "Media not saved");
+  };
+
+  const saveOne = async (item: PendingMedia, aborted: string[]): Promise<void> => {
     let storeError: unknown;
     try {
-      ({ storeError } = await fetchMedia(message, {
+      ({ storeError } = await fetchMedia(item.message, {
         download: deps.download,
         logger,
         store: true,
         askPhone: false,
+        room: async () => (await readDisk()) >= MIN_FREE_BYTES,
       }));
       if (storeError) throw storeError;
-      return true;
     } catch (err) {
-      if (!isConnected()) return false;
-      const tried = attempts + 1;
-      const status = (err as { output?: { statusCode?: number } })?.output?.statusCode;
-      const wait = RETRY_AFTER_MS[attempts];
-      if (status !== undefined && GONE_STATUS.has(status)) {
-        recordMediaSaveTry(message, { attempts: tried, ended: "gone" });
-      } else if (wait === undefined) {
-        recordMediaSaveTry(message, { attempts: tried, ended: "failed" });
-      } else {
-        recordMediaSaveTry(message, {
-          attempts: tried,
-          nextAt: new Date(now().getTime() + wait),
-        });
+      if (!isConnected()) return;
+      if (err instanceof NoRoomError) {
+        aborted.push(item.message.id);
+        reportWaiting(item.message.id);
+        return;
       }
-      logger.warn({ msgId: message.id, status, tried, err }, "Media not saved");
+      failed(item, err);
       // A store that is down fails for every file: do not download the whole backlog to find out.
-      return !storeError;
+      if (storeError) halted = true;
+    } finally {
+      reserved -= 2 * item.size;
     }
   };
 
-  const pause = (ms: number): Promise<void> =>
+  const pause = (lane: Lane): Promise<void> =>
     new Promise((resolve) => {
-      const t = setTimeout(resolve, ms);
-      endPause = () => {
+      const t = setTimeout(resolve, backlogPauseMs);
+      endPause[lane] = () => {
         clearTimeout(t);
         resolve();
       };
     });
 
-  const run = async (): Promise<void> => {
-    while (!stopped && isConnected()) {
-      const item = next();
-      if (!item || !(await diskHasRoom()) || !(await saveOne(item))) return;
+  const run = async (lane: Lane): Promise<void> => {
+    const aborted: string[] = [];
+    while (!stopped && !halted && isConnected()) {
+      const item = await take(lane, aborted);
+      if (!item) return;
+      await saveOne(item, aborted);
+      if (halted || !isConnected()) return;
       const isLive = now().getTime() - item.message.timestamp.getTime() < LIVE_MS;
-      if (!isLive && backlogPauseMs > 0) await pause(backlogPauseMs);
+      if (!isLive && backlogPauseMs > 0) await pause(lane);
     }
   };
 
-  const drain = (): Promise<void> => {
-    running ??= run()
+  const drainLane = (lane: Lane): Promise<void> => {
+    running[lane] ??= run(lane)
       .catch((err) => logger.error({ err }, "Saving media stopped; it resumes at the next check"))
       .finally(() => {
-        running = null;
+        delete running[lane];
       });
-    return running;
+    return running[lane];
+  };
+  const drain = async (): Promise<void> => {
+    halted = false;
+    await Promise.all([drainLane("small"), drainLane("large")]);
+  };
+  const endPauses = (): void => {
+    endPause.small?.();
+    endPause.large?.();
   };
   const wake = (): void => {
-    endPause?.();
+    endPauses();
     void drain();
   };
 
   return {
     drain,
+    largestThatFits: () => largestThatFits(lastFree),
     start() {
       unsubscribe = subscribeInbound(wake);
       // Finds what the live event does not announce: history, retries, a connection that came back.
@@ -170,7 +232,7 @@ export function createMediaAutosave(deps: MediaAutosaveDeps): MediaAutosave {
       stopped = true;
       unsubscribe?.();
       clearInterval(timer);
-      endPause?.();
+      endPauses();
     },
   };
 }
