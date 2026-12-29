@@ -13,7 +13,7 @@ You want your WhatsApp account — or several: a personal number and a company l
 - **HTTP MCP endpoint** (`httpStream` transport) — connect from anywhere, share the session across multiple clients without Baileys fighting for the socket
 - **Bearer-token auth** on the MCP endpoint, one token per number
 - **Several numbers on one host** — each number is its own container, pairing, database and MCP endpoint (`/<label>/mcp`); every server tells the agent which line it is, so a message does not leave from the wrong number
-- **Hub page behind a PIN** — one card per number with its connection state and the QR code to pair it; tap the ntfy push and scan from your phone browser
+- **Hub page behind a PIN** — one card per number with its connection state, the QR code to pair it, what it saves and transcribes, and a "save media" switch per chat; tap the ntfy push and scan from your phone browser
 - **ntfy push** on: first QR after disconnect, every 2min while still waiting, connection drop, reconnect after drop, and unexpected pairings
 - **Bad-pairing protection** — if the wrong phone scans a QR code, the app auto-logs out and purges credentials (`EXPECTED_WA_NUMBER`)
 - **24 MCP tools** — search contacts/messages, list chats, send text/media, react, delete, mark read, download media, plus reactive monitoring (cursor delta, long-poll, a `follow_chat` WebSocket stream) and webhook subscriptions for real-time inbound push (see table below)
