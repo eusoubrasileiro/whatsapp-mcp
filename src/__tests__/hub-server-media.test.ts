@@ -202,7 +202,7 @@ describe("the facts on a number's card", () => {
       saved: "1.5 GB · 340 files",
       not_saved: "3 files: 2 too large, 1 already removed by WhatsApp",
       transcribed: "12 min of 40 h",
-      unsaved: 3,
+      unsaved: 0,
     });
   });
 
@@ -250,6 +250,27 @@ describe("the facts on a number's card", () => {
       unsaved: 1,
     });
   });
+
+  it.each([
+    ["gone", 0, "2 files: 2 already removed by WhatsApp"],
+    ["too_big", 0, "2 files: 2 too large"],
+    ["failed", 2, "2 files: 2 failed to save"],
+    ["waiting", 0, "2 files: 2 waiting to be saved"],
+  ] as const)(
+    "counts for the top line only the files that failed (%s)",
+    async (reason, unsaved, sentence) => {
+      const counts = { files: 2, gone: 0, failed: 0, too_big: 0 };
+      fake.setMediaAnswer(
+        200,
+        mediaAnswer({
+          not_saved: reason === "waiting" ? counts : { ...counts, [reason]: 2 },
+        }),
+      );
+      const { h, cookie } = await start();
+
+      expect(await facts(h, cookie)).toMatchObject({ not_saved: sentence, unsaved });
+    },
+  );
 
   it("are read once a minute, kept for ten without an answer, then left out", async () => {
     const { h, cookie } = await start();

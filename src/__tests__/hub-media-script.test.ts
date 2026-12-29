@@ -242,14 +242,16 @@ describe("search, filters and the page of rows", () => {
     chat(i, { name: i === 110 ? "Família Ávila" : `Chat ${i}` }),
   );
 
-  it("shows 50, then 50 more each time", async () => {
+  it("shows 10, then 50 more each time", async () => {
     const r = rig();
     await r.open(many);
 
-    expect(r.names()).toHaveLength(50);
+    expect(r.names()).toHaveLength(10);
     expect(r.parts.more.hidden).toBe(false);
     r.parts.more.fire("click");
-    expect(r.names()).toHaveLength(100);
+    expect(r.names()).toHaveLength(60);
+    r.parts.more.fire("click");
+    expect(r.names()).toHaveLength(110);
     r.parts.more.fire("click");
     expect(r.names()).toHaveLength(120);
     expect(r.parts.more.hidden).toBe(true);
@@ -265,7 +267,7 @@ describe("search, filters and the page of rows", () => {
     expect(r.names()).toEqual([]);
     expect(r.parts.empty.textContent).toBe(en.media.noMatch);
     r.type("");
-    expect(r.names()).toHaveLength(50);
+    expect(r.names()).toHaveLength(10);
     expect(r.parts.empty.hidden).toBe(true);
   });
 

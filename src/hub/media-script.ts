@@ -1,8 +1,9 @@
 /** The Media section's own script: the list, its search and filters, and the switches. Plain ES5. */
 import type { Strings } from "./strings.ts";
 
-/** How many chats are shown, and how many more each "Show more" adds. */
-const PAGE_SIZE = 50;
+/** Short at first: a long open section pushes the next number's card far down on a phone. */
+const FIRST_ROWS = 10;
+const MORE_ROWS = 50;
 
 export function mediaScript(t: Strings): string {
   const words = JSON.stringify({
@@ -14,7 +15,8 @@ export function mediaScript(t: Strings): string {
   return `(function () {
 var T = ${words};
 var M = T.media;
-var PAGE_SIZE = ${PAGE_SIZE};
+var FIRST_ROWS = ${FIRST_ROWS};
+var MORE_ROWS = ${MORE_ROWS};
 function fill(tpl, v) { return tpl.replace(/\\{(\\w+)\\}/g, function (m, k) { return k in v ? v[k] : m; }); }
 function number(n, digits) { return n.toLocaleString(T.lang, { maximumFractionDigits: digits }); }
 function size(bytes) {
@@ -36,7 +38,7 @@ function section(root) {
   var label = list.getAttribute("data-label");
   var url = "/_hub/media/" + label;
   var chats = {}, order = [], token = "", autosave = true;
-  var filter = "all", limit = PAGE_SIZE, seq = 0, applied = 0;
+  var filter = "all", limit = FIRST_ROWS, seq = 0, applied = 0;
 
   function say(text, options) {
     var status = part("status");
@@ -217,13 +219,13 @@ function section(root) {
     part("retry").hidden = true;
     load();
   });
-  search.addEventListener("input", function () { limit = PAGE_SIZE; draw(); });
-  more.addEventListener("click", function () { limit += PAGE_SIZE; draw(); });
+  search.addEventListener("input", function () { limit = FIRST_ROWS; draw(); });
+  more.addEventListener("click", function () { limit += MORE_ROWS; draw(); });
   var buttons = root.querySelectorAll("[data-filter]");
   buttons.forEach(function (button) {
     button.addEventListener("click", function () {
       filter = button.getAttribute("data-filter");
-      limit = PAGE_SIZE;
+      limit = FIRST_ROWS;
       buttons.forEach(function (b) { b.setAttribute("aria-pressed", String(b === button)); });
       draw();
     });

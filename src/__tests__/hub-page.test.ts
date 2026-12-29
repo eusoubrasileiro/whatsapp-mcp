@@ -1,5 +1,6 @@
 import vm from "node:vm";
 import { describe, expect, it } from "vitest";
+import { factsView } from "../hub/facts.ts";
 import {
   escapeHtml,
   formatDuration,
@@ -896,14 +897,22 @@ describe("the top line", () => {
     renderHubPage({ nonce: NONCE, views, publicUrl: PUBLIC_URL, t });
   const top = (page: string) => /<p class="summary" id="summary">(.*?)<\/p>/.exec(page)?.[1];
   const connected = (label: string) => view({ label });
-  const unsaved = view({
-    label: "c",
-    facts: {
-      saved: { files: 1, bytes: 1 },
-      not_saved: { files: 1, gone: 0, failed: 1, too_big: 0 },
-      transcription: { enabled: false, seconds: 0, max_seconds: 0 },
-    },
-  });
+  const missing = (reason: "gone" | "failed" | "too_big" | "waiting") =>
+    view({
+      label: "c",
+      facts: {
+        saved: { files: 1, bytes: 1 },
+        not_saved: {
+          files: 1,
+          gone: 0,
+          failed: 0,
+          too_big: 0,
+          ...(reason === "waiting" ? {} : { [reason]: 1 }),
+        },
+        transcription: { enabled: false, seconds: 0, max_seconds: 0 },
+      },
+    });
+  const unsaved = missing("failed");
 
   it("is one quiet sentence when all is well", () => {
     expect(top(render([connected("a"), connected("b"), connected("c")]))).toBe(
@@ -925,6 +934,21 @@ describe("the top line", () => {
     expect(line?.includes('href="#card-b"')).toBe(state !== "starting");
   });
 
+  it("asks for a person when files failed to save", () => {
+    expect(top(render([unsaved]))).toContain('href="#card-c"');
+    expect(top(render([unsaved]))).toContain("has files that could not be saved");
+  });
+
+  it.each(["gone", "too_big", "waiting"] as const)(
+    "stays quiet when a person can do nothing about a file (%s), and the card still says it",
+    (reason) => {
+      const page = render([missing(reason)]);
+
+      expect(top(page)).toBe("1 number connected");
+      expect(page).not.toMatch(/data-role="not-saved-box" hidden/);
+    },
+  );
+
   it("names the QR code first and counts the rest, in the page's language", () => {
     const views = [
       view({ label: "a", state: "down" }),
@@ -935,7 +959,6 @@ describe("the top line", () => {
     expect(top(render(views))).toBe(
       '<a href="#card-b">&quot;b&quot; is waiting for you to scan its QR code (and 2 more)</a>',
     );
-    expect(top(render([unsaved]))).toContain("has files that could not be saved");
     expect(englishLeaks(render(views, stringsFor("pt-BR")))).toEqual([]);
   });
 });
@@ -1047,6 +1070,30 @@ describe("the page's script and the media facts", () => {
     expect(rig.summary.links).toHaveLength(1);
     expect(rig.summary.links[0].textContent).toBe(sentence);
     expect(rig.summary.links[0].attrs.href).toBe("#card-b");
+  });
+
+  it.each([
+    ["gone", "2 numbers connected"],
+    ["too_big", "2 numbers connected"],
+    ["waiting", "2 numbers connected"],
+    ["failed", '"b" has files that could not be saved'],
+  ] as const)("asks for a person only for files that failed (%s)", async (reason, sentence) => {
+    const counts = { files: 1, gone: 0, failed: 0, too_big: 0 };
+    const view_ = factsView(
+      {
+        saved: { files: 1, bytes: 1 },
+        not_saved: reason === "waiting" ? counts : { ...counts, [reason]: 1 },
+        transcription: { enabled: false, seconds: 0, max_seconds: 0 },
+      },
+      en,
+    );
+    const b = { ...view({ label: "b" }), facts: view_ } as unknown as InstanceView;
+    const rig = runScript(["empresa"], [status(view(), b)]);
+
+    await rig.tick();
+
+    const line = rig.summary.links[0]?.textContent ?? rig.summary.textContent;
+    expect(line).toBe(sentence);
   });
 
   it("says it is connecting, and counts the others that need a person", async () => {

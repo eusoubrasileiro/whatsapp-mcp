@@ -12,11 +12,7 @@ export function summarize(views: InstanceView[], t: Strings): Summary {
   const waiting = views.filter((v) => v.state === "waiting_qr");
   const down = views.filter((v) => ["down", "disconnected", "mismatch"].includes(v.state));
   const unsaved = views.filter(
-    (v) =>
-      !waiting.includes(v) &&
-      !down.includes(v) &&
-      v.facts !== undefined &&
-      v.facts.not_saved.gone + v.facts.not_saved.failed + v.facts.not_saved.too_big > 0,
+    (v) => !waiting.includes(v) && !down.includes(v) && (v.facts?.not_saved.failed ?? 0) > 0,
   );
   const needs = [
     ...waiting.map((v) => ({ label: v.label, template: t.summary.waitingQr })),

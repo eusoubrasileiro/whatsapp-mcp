@@ -36,19 +36,19 @@ export interface FactsView {
   not_saved: string | null;
   /** `null` when transcription is off. */
   transcribed: string | null;
-  /** How many files could not be saved; those still waiting are not counted. */
+  /** How many files failed to save: the only missing ones a person can do something about. */
   unsaved: number;
 }
 
 export function factsView(facts: MediaFacts, t: Strings): FactsView {
   const { saved, not_saved: missing, transcription } = facts;
-  const unsaved = missing.gone + missing.failed + missing.too_big;
+  const explained = missing.gone + missing.failed + missing.too_big;
   const reasons = (
     [
       [missing.too_big, t.facts.tooBig],
       [missing.gone, t.facts.gone],
       [missing.failed, t.facts.failed],
-      [missing.files - unsaved, t.facts.waiting],
+      [missing.files - explained, t.facts.waiting],
     ] as const
   )
     .filter(([n]) => n > 0)
@@ -68,6 +68,6 @@ export function factsView(facts: MediaFacts, t: Strings): FactsView {
             limit: formatSpoken(transcription.max_seconds, t),
           })
         : spoken,
-    unsaved,
+    unsaved: missing.failed,
   };
 }
