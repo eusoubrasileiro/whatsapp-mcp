@@ -60,7 +60,14 @@ export const CRITICAL_PATH_GROUPS = Object.freeze([
   {
     label: "Send guards",
     why: 'Weakening these re-opens "success reported, message never sent" (2026-07-22), and each bad retry is a real WhatsApp reach-out.',
-    patterns: ["src/send-guard.ts", "src/recipient.ts", "src/ack-bus.ts", "src/ack-errors.ts"],
+    patterns: [
+      "src/send-guard.ts",
+      "src/recipient.ts",
+      "src/ack-bus.ts",
+      "src/ack-errors.ts",
+      "src/baileys/lid.ts",
+      "src/baileys/sender.ts",
+    ],
   },
   {
     label: "Anti-ban policy",

@@ -147,7 +147,7 @@ model call when it is missing. The groups:
 | Group | Why |
 |---|---|
 | Hooks, review and mutation-gate scripts, lint/commit/knip config, quality baseline | An agent that can edit the gate can delete the gate |
-| Send guards — `send-guard.ts`, `recipient.ts`, `ack-bus.ts`, `ack-errors.ts` | Weakening them re-opens "success reported, message never sent" |
+| Send guards — `send-guard.ts`, `recipient.ts`, `ack-bus.ts`, `ack-errors.ts`, `baileys/lid.ts`, `baileys/sender.ts` | Weakening them re-opens "success reported, message never sent" |
 | Anti-ban policy — `send-policy.ts`, `send-blocklist.ts`, `cold-contact.ts`, `send-pacer.ts`, `send-typing.ts`, `env-config.ts`, `db/inbound-history.ts`, `db/send-blocklist-store.ts` | These stand between an agent and an account restriction |
 | Data layer — `db/schema.ts`, `database.ts`, `db/ddl.ts` | Mistakes corrupt the message store |
 | Operator scripts — `backup.sh`, `restore.sh`, `merge-db.sh` | Destructive against `/data` |
