@@ -326,6 +326,13 @@ describe("through a temporary file", () => {
     expect(await data.leftovers()).toEqual([]);
   });
 
+  it("makes the directory on a first start, without reporting an error", async () => {
+    const error = vi.fn();
+    await sweepMediaTmp({ error } as never);
+    expect(error).not.toHaveBeenCalled();
+    expect((await stat(path.join(data.dir, "tmp-media"))).isDirectory()).toBe(true);
+  });
+
   it("fails each save with a clear error when the directory cannot be written", async () => {
     await chmod(data.dir, 0o500);
     const warn = vi.fn();

@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { ClientRequest, createServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, createServer as createTcpServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -51,6 +51,7 @@ const envKeys = [
   "S3_SKIP_POLICY",
   "S3_ENDPOINT",
   "S3_PORT",
+  "S3_USE_SSL",
   "MEDIA_PUBLIC_BASE_URL",
   "TENANT_ID",
 ];
@@ -211,6 +212,26 @@ describe("storage", () => {
       expect(mock.putObject).toHaveBeenCalledOnce();
     });
 
+    it("sends no empty part after a file that is a whole number of parts", async () => {
+      const store = memoryStore();
+      const client = store.client as unknown as MediaStorageClient;
+      const uploadPart = vi.spyOn(client, "uploadPart");
+      setStorageClient(client);
+
+      await putMedia({
+        chatJid: "1@lid",
+        messageId: "two-parts",
+        ext: "bin",
+        mimetype: "application/octet-stream",
+        path: fileWith(big.subarray(0, 16 * MIB)),
+      });
+
+      expect(uploadPart.mock.calls.map(([, payload]) => payload.length)).toEqual([
+        8 * MIB,
+        8 * MIB,
+      ]);
+    });
+
     it("aborts an upload that fails halfway", async () => {
       const store = memoryStore();
       store.faults.cutAtPart = 2;
@@ -273,6 +294,32 @@ describe("storage", () => {
       spy.mockRestore();
       silent.closeAllConnections();
       silent.close();
+    }
+  });
+
+  it.each([
+    ["true", true],
+    ["false", false],
+  ])("with S3_USE_SSL=%s speaks TLS: %s", async (useSsl, tls) => {
+    let heard: number | undefined;
+    const listener = createTcpServer((socket) => {
+      socket.once("data", (chunk) => {
+        heard = (chunk as Buffer)[0];
+        socket.destroy();
+      });
+    });
+    await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
+    process.env.S3_USE_SSL = useSsl;
+    process.env.S3_ENDPOINT = "127.0.0.1";
+    process.env.S3_PORT = String((listener.address() as AddressInfo).port);
+    try {
+      await expect(
+        putUpload({ buffer: Buffer.from("x"), mimetype: "a/b", ext: "bin" }),
+      ).rejects.toThrow();
+      expect(heard).toBeDefined();
+      expect(heard === 0x16).toBe(tls); // 0x16 opens a TLS handshake
+    } finally {
+      listener.close();
     }
   });
 
