@@ -224,17 +224,15 @@ describe("storage", () => {
       const client = store.client as unknown as MediaStorageClient;
       const stuck = vi.fn(() => new Promise<never>(() => {}));
       client.uploadPart = stuck;
+      const abort = vi.spyOn(client, "abortMultipartUpload");
       setStorageClient(client);
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-      let gaveUp = false;
-      const upload = put().finally(() => {
-        gaveUp = true;
-      });
-      const failed = expect(upload).rejects.toThrow("took too long");
+      const failed = expect(put()).rejects.toThrow("took too long");
       await vi.waitFor(() => expect(stuck).toHaveBeenCalled());
       // A minute short of the limit: `vi.waitFor` has already moved the fake clock a little.
       await vi.advanceTimersByTimeAsync(2 * 60 * 60_000 - 60_000);
-      expect(gaveUp).toBe(false);
+      // The abort follows the timer with no disk access in between, so it is seen at once.
+      expect(abort).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(60_000);
       await failed;
       vi.useRealTimers();
