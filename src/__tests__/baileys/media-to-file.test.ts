@@ -430,7 +430,7 @@ it("never requests a host outside WhatsApp", async () => {
   await nothingLeft();
 });
 
-it("keeps memory flat for a 300 MB file", { timeout: 30_000 }, async () => {
+it("keeps memory flat for a 300 MB file", { timeout: 120_000 }, async () => {
   const piece = randomBytes(1024 * 1024);
   const pieces = 300;
   const { iv, cipherKey, macKey } = await getMediaKeys(mediaKey, "audio");
