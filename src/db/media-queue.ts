@@ -4,20 +4,18 @@
  * hold what a failed try adds.
  */
 
-import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, notLike, or } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
 
 import { getAliasGroup, getDb, getMessageById, type Message } from "../database.ts";
+import { chatIsOn, fromAChat, SAVED_TYPES } from "./media-chats.ts";
 import { messages } from "./schema.ts";
-
-/** Stickers are left out: they carry no conversation. */
-const SAVED_TYPES = ["audio", "ptt", "image", "video", "document"];
 
 export interface PendingMedia {
   message: Message;
   attempts: number;
 }
 
-/** The newest message whose media is waiting and due. */
+/** The newest message whose media is waiting and due, in a chat that is on. */
 export function nextMediaToSave(limits: {
   now: Date;
   since: Date;
@@ -39,8 +37,8 @@ export function nextMediaToSave(limits: {
           lte(messages.mediaSaveNextAt, limits.now.toISOString()),
         ),
         or(isNull(messages.fileLength), lte(messages.fileLength, limits.maxBytes)),
-        ne(messages.chatJid, "status@broadcast"),
-        notLike(messages.chatJid, "%@newsletter"),
+        fromAChat(),
+        chatIsOn(),
       ),
     )
     .orderBy(desc(messages.timestamp))

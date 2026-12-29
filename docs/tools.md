@@ -73,6 +73,8 @@ The send path is guarded three ways — see [`send-guards.md`](./send-guards.md)
 |------|-------------|
 | `download_media` | Download media (image/video/audio/document/sticker). For audio messages `transcribe` defaults to `true` and returns an `<transcription>` XML block; pass `transcribe: false` for raw audio. For images, opt-in `describe: true` returns an `<image_description>` XML block via an OpenRouter vision model. See below. Transcripts and descriptions are kept with the message: a second call makes no model call. |
 
+Media is also saved on arrival, without a tool call (`MEDIA_AUTOSAVE`, see [`configuration.md`](./configuration.md)). Each group and person has a "save media" setting, on by default, switched through the hub's routes on the status port (`GET /internal/media`, `POST /internal/media/chat`). Off skips that chat's new and waiting files; switching it on again saves those of the last 31 days. It never deletes a saved file and never blocks `download_media` or a transcription asked for.
+
 ### Reactive monitoring and webhooks
 
 `get_new_messages`, `wait_for_messages`, `follow_chat` → [`reactive-monitoring.md`](./reactive-monitoring.md).
