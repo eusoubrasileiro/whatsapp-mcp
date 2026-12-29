@@ -68,6 +68,12 @@ export const jidAliases = sqliteTable("jid_aliases", {
   updatedAt: text("updated_at"),
 });
 
+/** Addresses of the chats whose media is not saved on arrival; no row means saved. */
+export const mediaOffChats = sqliteTable("media_off_chats", {
+  jid: text("jid").primaryKey(),
+  updatedAt: text("updated_at"),
+});
+
 /** Key/value table for schema versioning and one-time migration sentinels. */
 export const schemaMeta = sqliteTable("schema_meta", {
   key: text("key").primaryKey(),

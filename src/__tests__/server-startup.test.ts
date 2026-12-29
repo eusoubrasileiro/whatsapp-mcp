@@ -23,6 +23,12 @@ vi.mock("../database.ts", () => ({
   initializeDatabase: h.initializeDatabase,
   setDatabaseLogger: vi.fn(() => h.calls.push("setDatabaseLogger")),
 }));
+vi.mock("../db/media-chats.ts", () => ({
+  listMediaChats: () => ({ chats: [], saved: { files: 0, bytes: 0 } }),
+  countNotSaved: () => ({ files: 0, gone: 0, failed: 0, too_big: 0 }),
+  setMediaChatSave: () => true,
+  transcribedSeconds: () => 0,
+}));
 vi.mock("../webhooks/registry.ts", () => ({
   loadRegistry: vi.fn(() => h.calls.push("loadRegistry")),
 }));
@@ -548,6 +554,45 @@ describe("startServers", () => {
       const res = await unlink(running, `Bearer ${SECRET}`);
 
       expect([res.status, await res.json()]).toEqual([status, { unlinked }]);
+    });
+  });
+
+  describe("hub media routes", () => {
+    const SECRET = "hub-secret-0123456789abcdef-0123456789";
+    const headers = { authorization: `Bearer ${SECRET}` };
+    const at = (r: RunningServers, route: string) => `http://127.0.0.1:${portOf(r.qr)}${route}`;
+
+    it("do not exist without a hub secret", async () => {
+      running = await startServers({ mcpLogger: silent(), waLogger: silent() });
+
+      expect((await fetch(at(running, "/internal/media"), { headers })).status).toBe(404);
+    });
+
+    it("answer with the autosave and transcription settings, and wake the caller's autosaver", async () => {
+      vi.stubEnv("HUB_INSTANCE_SECRET", SECRET);
+      vi.stubEnv("MCP_AUTH_TOKEN", "s3cret");
+      vi.stubEnv("S3_ENABLED", "true");
+      vi.stubEnv("MEDIA_AUTOSAVE", undefined);
+      vi.stubEnv("AUDIO_AUTOTRANSCRIBE", undefined);
+      vi.stubEnv("AUDIO_AUTOTRANSCRIBE_MAX_HOURS", "2");
+      vi.stubEnv("AUDIO_PROVIDER", undefined);
+      vi.stubEnv("OPENROUTER_API_KEY", "test-key");
+      const onMediaSwitchedOn = vi.fn();
+      running = await startServers({ mcpLogger: silent(), waLogger: silent(), onMediaSwitchedOn });
+
+      const list = await (await fetch(at(running, "/internal/media"), { headers })).json();
+      const res = await fetch(at(running, "/internal/media/chat"), {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ id: "x", save: true }),
+      });
+
+      expect(list).toMatchObject({
+        autosave: true,
+        transcription: { enabled: true, max_seconds: 7200 },
+      });
+      expect(res.status).toBe(200);
+      expect(onMediaSwitchedOn).toHaveBeenCalledTimes(1);
     });
   });
 });

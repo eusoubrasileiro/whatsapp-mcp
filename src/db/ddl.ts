@@ -68,6 +68,14 @@ export function applySchemaDdl(sqlite: Database.Database): void {
       );
     `);
 
+  // Chats whose media is not saved on arrival (src/db/media-chats.ts). No row means saved.
+  sqlite.exec(`
+      CREATE TABLE IF NOT EXISTS media_off_chats (
+        jid TEXT PRIMARY KEY,
+        updated_at TEXT
+      );
+    `);
+
   // Durable refused-recipient blocklist (src/send-blocklist.ts). A row here
   // outlives the session that earned it, which is the whole point: an in-session
   // "DO NOT RETRY" did not stop three later sessions from re-attempting a
@@ -153,4 +161,8 @@ export function applySchemaDdl(sqlite: Database.Database): void {
     }
   }
   sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_messages_media_type ON messages (media_type);`);
+  // Holds all the hub's media list reads, so it never reads the message texts.
+  sqlite.exec(
+    `CREATE INDEX IF NOT EXISTS idx_messages_chat_media ON messages (chat_jid, timestamp, media_object_key, file_length);`,
+  );
 }

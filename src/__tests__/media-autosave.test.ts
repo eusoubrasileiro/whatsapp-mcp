@@ -11,6 +11,7 @@ import { createMediaAutosave, readMediaAutosaveEnv } from "../media-autosave.ts"
 import { fetchMedia, sweepMediaTmp } from "../media-fetch.ts";
 import { resetStorageClient, setStorageClient } from "../storage.ts";
 import { memoryStore, tempData, writes } from "./helpers/media.ts";
+import { mediaMessage } from "./helpers/media-message.ts";
 
 const { downloadMedia } = vi.hoisted(() => ({ downloadMedia: vi.fn() }));
 vi.mock("../whatsapp.ts", () => ({ downloadMedia, socketState: { socket: null } }));
@@ -26,21 +27,7 @@ let store: ReturnType<typeof memoryStore>;
 let data: ReturnType<typeof tempData>;
 
 function receive(id: string, over: Record<string, unknown> = {}) {
-  storeMessage({
-    id,
-    chat_jid: CHAT,
-    sender: CHAT,
-    content: "[Audio]",
-    timestamp: new Date(NOW.getTime() - 60_000),
-    is_from_me: false,
-    media_type: "ptt",
-    mimetype: "audio/ogg; codecs=opus",
-    media_key: "a2V5",
-    direct_path: `/v/${id}`,
-    file_length: BYTES.length,
-    file_sha256: createHash("sha256").update(BYTES).digest("base64"),
-    ...over,
-  } as never);
+  storeMessage(mediaMessage(id, CHAT, BYTES, NOW, over));
 }
 const savedKey = (id: string, chat = CHAT) => getMessageById(id, chat)?.media_object_key ?? null;
 const asked = () => downloadMedia.mock.calls.map(([p]) => p.messageId);
