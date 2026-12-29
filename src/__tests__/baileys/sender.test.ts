@@ -289,14 +289,16 @@ describe("sendMediaMessage", () => {
   });
 });
 
+type Socket = Parameters<typeof sendTextMessage>[0];
+
 it.each([
   [
     "sendTextMessage",
-    (s: any) => sendTextMessage(s, "5511999999999@s.whatsapp.net", "Hi", mockLogger),
+    (s: Socket) => sendTextMessage(s, "5511999999999@s.whatsapp.net", "Hi", mockLogger),
   ],
   [
     "sendMediaMessage",
-    (s: any) =>
+    (s: Socket) =>
       sendMediaMessage(
         s,
         "5511999999999@s.whatsapp.net",
