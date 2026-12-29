@@ -411,6 +411,52 @@ describe("connection event processing", () => {
     expect(makeWASocket).toHaveBeenCalledWith(expect.objectContaining({ syncFullHistory: false }));
   });
 
+  it("passes generateHighQualityLinkPreview: true to makeWASocket by default", async () => {
+    const { makeWASocket } = await import("@whiskeysockets/baileys");
+    await initConnection();
+    expect(makeWASocket).toHaveBeenCalledWith(
+      expect.objectContaining({ generateHighQualityLinkPreview: true }),
+    );
+  });
+
+  it("passes generateHighQualityLinkPreview: false when explicitly configured", async () => {
+    config.generateHighQualityLinkPreview = false;
+    const { makeWASocket } = await import("@whiskeysockets/baileys");
+    await initConnection();
+    expect(makeWASocket).toHaveBeenCalledWith(
+      expect.objectContaining({ generateHighQualityLinkPreview: false }),
+    );
+  });
+
+  it.each([
+    {
+      name: "the inactivity value over the older one",
+      inactivity: 5_000,
+      older: 9_000,
+      expected: 5_000,
+    },
+    {
+      name: "the older historySyncTimeoutMs without an inactivity value",
+      inactivity: undefined,
+      older: 9_000,
+      expected: 9_000,
+    },
+    { name: "60 s when neither is set", inactivity: undefined, older: undefined, expected: 60_000 },
+  ])("waits for $name before promoting to connected", async ({ inactivity, older, expected }) => {
+    config.historySyncInactivityTimeoutMs = inactivity;
+    config.historySyncTimeoutMs = older;
+    const { processEvents, connectionState } = await initConnection();
+
+    await processEvents({
+      "connection.update": { connection: "open" },
+    });
+
+    vi.advanceTimersByTime(expected - 1);
+    expect(connectionState.status).toBe("syncing");
+    vi.advanceTimersByTime(1);
+    expect(connectionState.status).toBe("connected");
+  });
+
   it("defaults shouldSyncHistoryMessage to accept FULL history syncs", async () => {
     // Regression guard for the rc.9 → rc13 upgrade. Baileys changed this
     // default out from under us:
