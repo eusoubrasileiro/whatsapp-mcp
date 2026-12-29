@@ -234,12 +234,16 @@ function held(...ids: string[]) {
   });
   return () => release();
 }
+/** Waits for what must happen, however loaded the machine is. */
+const eventually = (check: () => void) => vi.waitFor(check, { timeout: 20_000 });
+/** Time for what must not happen to happen. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 const tries = (id: string) =>
   getDb().get(sql`SELECT media_save_attempts AS n FROM messages WHERE id = ${id}`);
 /** `id` minutes old, so that the order of arrival is plain. */
 const aged = (minutes: number) => ({ timestamp: new Date(NOW.getTime() - minutes * 60_000) });
 
-describe("files of any size", () => {
+describe("files of any size", { timeout: 30_000 }, () => {
   const byDefault = () => readMediaAutosaveEnv({ S3_ENABLED: "true" }).maxBytes;
 
   it("saves a file over 16 MiB by default, and one of unknown size", async () => {
@@ -263,11 +267,11 @@ describe("files of any size", () => {
     receive("large", { file_length: 200 * MIB });
     const s = saver({ maxBytes: byDefault() });
     const first = s.drain();
-    await vi.waitFor(() => expect(asked()).toEqual(["large"]));
+    await eventually(() => expect(asked()).toEqual(["large"]));
 
     receive("small");
     const second = s.drain();
-    await vi.waitFor(() => expect(savedKey("small")).not.toBeNull());
+    await eventually(() => expect(savedKey("small")).not.toBeNull());
     expect(savedKey("large")).toBeNull();
 
     release();
@@ -286,7 +290,8 @@ describe("files of any size", () => {
       const s = saver({ maxBytes: byDefault() });
       const done = s.drain();
       void s.drain();
-      await new Promise((resolve) => setTimeout(resolve, 30));
+      await eventually(() => expect(asked()).toHaveLength(2));
+      await settle();
       expect(asked().sort()).toEqual(["large", "small"]);
       release();
       await done;
@@ -330,10 +335,11 @@ describe("files of any size", () => {
     receive("large", { file_length: 100 * MIB });
     const s = saver({ maxBytes: byDefault(), freeBytes: async () => 5 * GIB + 210 * MIB });
     const first = s.drain();
-    await vi.waitFor(() => expect(asked()).toEqual(["large"]));
+    await eventually(() => expect(asked()).toEqual(["large"]));
 
     receive("small", { file_length: 10 * MIB });
-    await Promise.race([s.drain(), new Promise((resolve) => setTimeout(resolve, 30))]);
+    void s.drain();
+    await settle();
     expect(asked()).toEqual(["large"]);
 
     release();
@@ -379,7 +385,8 @@ describe("files of any size", () => {
     store.faults.down = true;
     const s = saver({ maxBytes: byDefault() });
     const done = s.drain();
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    // The small lane has failed on the store once its try is written.
+    await eventually(() => expect(tries("small")).toEqual({ n: 1 }));
     release();
     await done;
     expect(asked().sort()).toEqual(["large", "small"]);

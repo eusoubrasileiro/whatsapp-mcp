@@ -151,17 +151,25 @@ export interface NotSaved {
   files: number;
   gone: number;
   failed: number;
+  /** Over the owner's limit. */
   too_big: number;
+  /** Within it, and larger than what the disk takes now. */
+  no_space: number;
 }
 
 /** Media of the chats that are on, newer than `since`, that is not in the store. */
-export function countNotSaved(limits: { since: Date; maxBytes: number }): NotSaved {
+export function countNotSaved(limits: {
+  since: Date;
+  maxBytes: number;
+  largestThatFits: number;
+}): NotSaved {
   const row = getDb()
     .select({
       files: sql<number>`COUNT(*)`,
       gone: sql<number>`TOTAL(${messages.mediaSaveEnded} = 'gone')`,
       failed: sql<number>`TOTAL(${messages.mediaSaveEnded} = 'failed')`,
       too_big: sql<number>`TOTAL(${messages.mediaSaveEnded} IS NULL AND ${messages.fileLength} > ${limits.maxBytes})`,
+      no_space: sql<number>`TOTAL(${messages.mediaSaveEnded} IS NULL AND (${messages.fileLength} IS NULL OR ${messages.fileLength} <= ${limits.maxBytes}) AND ${estimatedBytes()} > ${limits.largestThatFits})`,
     })
     .from(messages)
     .where(

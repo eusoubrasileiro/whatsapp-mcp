@@ -11,13 +11,14 @@ export interface Summary {
 export function summarize(views: InstanceView[], t: Strings): Summary {
   const waiting = views.filter((v) => v.state === "waiting_qr");
   const down = views.filter((v) => ["down", "disconnected", "mismatch"].includes(v.state));
-  const unsaved = views.filter(
-    (v) => !waiting.includes(v) && !down.includes(v) && (v.facts?.not_saved.failed ?? 0) > 0,
-  );
+  const rest = views.filter((v) => !waiting.includes(v) && !down.includes(v));
+  const unsaved = rest.filter((v) => (v.facts?.not_saved.failed ?? 0) > 0);
+  const full = rest.filter((v) => !unsaved.includes(v) && (v.facts?.not_saved.no_space ?? 0) > 0);
   const needs = [
     ...waiting.map((v) => ({ label: v.label, template: t.summary.waitingQr })),
     ...down.map((v) => ({ label: v.label, template: t.summary.notConnected })),
     ...unsaved.map((v) => ({ label: v.label, template: t.summary.unsaved })),
+    ...full.map((v) => ({ label: v.label, template: t.summary.noSpace })),
   ];
   if (needs.length > 0) {
     const [first] = needs;

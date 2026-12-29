@@ -45,6 +45,16 @@ describe("reading a number's media", () => {
     expect(read).toEqual({ kind: "ok", media: { ...mediaAnswer(), chats: [chat({})] } });
   });
 
+  it("reads no file as waiting for space from a number that does not send the count", async () => {
+    const counts = { files: 3, gone: 1, failed: 0, too_big: 2 };
+    fake.setMediaAnswer(200, mediaAnswer({ not_saved: counts }));
+
+    expect(await client().media.read("personal")).toMatchObject({
+      kind: "ok",
+      media: { not_saved: { ...counts, no_space: 0 } },
+    });
+  });
+
   it("says the number does not have it on a 404", async () => {
     fake.setMediaAnswer(404, {});
     expect(await client().media.read("personal")).toEqual({ kind: "absent" });

@@ -30,7 +30,7 @@ interface Chat {
 /** What a card says about a number's media. */
 export interface MediaFacts {
   saved: { files: number; bytes: number };
-  not_saved: { files: number; gone: number; failed: number; too_big: number };
+  not_saved: { files: number; gone: number; failed: number; too_big: number; no_space: number };
   transcription: { enabled: boolean; seconds: number; max_seconds: number };
 }
 
@@ -120,7 +120,14 @@ function overviewOf(value: unknown): MediaOverview | null {
   const raw = asRecord(value);
   if (!raw || typeof raw.autosave !== "boolean" || !Array.isArray(raw.chats)) return null;
   const saved = counts(raw.saved, ["files", "bytes"]);
-  const notSaved = counts(raw.not_saved, ["files", "gone", "failed", "too_big"]);
+  // A number not yet updated sends no `no_space`.
+  const notSaved = counts({ no_space: 0, ...asRecord(raw.not_saved) }, [
+    "files",
+    "gone",
+    "failed",
+    "too_big",
+    "no_space",
+  ]);
   const spoken = counts(raw.transcription, ["seconds", "max_seconds"]);
   const enabled = asRecord(raw.transcription)?.enabled;
   const chats = raw.chats.map(chatOf);

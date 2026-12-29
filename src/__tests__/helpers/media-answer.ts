@@ -6,7 +6,7 @@ export function mediaAnswer(over: Record<string, unknown> = {}) {
   return {
     autosave: true,
     saved: { files: 340, bytes: 1_500_000_000 },
-    not_saved: { files: 3, gone: 1, failed: 0, too_big: 2 },
+    not_saved: { files: 3, gone: 1, failed: 0, too_big: 2, no_space: 0 },
     transcription: { enabled: true, seconds: 720, max_seconds: 144_000 },
     chats: [
       {
