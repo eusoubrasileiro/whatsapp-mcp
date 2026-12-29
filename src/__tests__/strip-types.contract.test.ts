@@ -47,10 +47,8 @@ async function loadUnderStripTypes(file: string): Promise<{ ok: boolean; stderr:
 describe("strip-types compatibility", () => {
   const files = listTsFiles(srcRoot);
 
-  // Only assert that new transcribe/describe/xml modules parse — the wider
-  // codebase already imports them through whatsapp.ts which pulls in
-  // @amiticia/baileys-client (absent in CI). Targeted modules give a
-  // deterministic guard without the workspace coupling.
+  // Targeted modules give a deterministic guard. baileys/index.ts loads the whole
+  // WhatsApp client, the way the container runs it.
   const TARGETS = [
     "transcribe/preprocess.ts",
     "transcribe/whisper.ts",
@@ -58,6 +56,7 @@ describe("strip-types compatibility", () => {
     "xml.ts",
     "connection-watchdog.ts",
     "watchdog-store.ts",
+    "baileys/index.ts",
   ];
 
   for (const target of TARGETS) {
