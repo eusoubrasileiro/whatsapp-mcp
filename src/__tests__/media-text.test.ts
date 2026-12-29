@@ -102,6 +102,12 @@ describe("a transcript is made once and kept", () => {
     expect(transcribeAudio).toHaveBeenCalledTimes(1);
   });
 
+  it("sends the voice note's own bytes, for a webhook or follow_chat too", async () => {
+    receive("a");
+    await transcribeMediaMessage(getMessageById("a", CHAT)!, logger);
+    expect(transcribeAudio.mock.calls[0]?.[0].buffer).toEqual(Buffer.from("bytes"));
+  });
+
   it("reads in its own field, apart from typed text, and search finds what was said", async () => {
     receive("a");
     expect(read("a").media).not.toHaveProperty("transcription");

@@ -196,6 +196,21 @@ describe("storage", () => {
       expect(store.objects.get(key)?.equals(big)).toBe(true);
     });
 
+    it("sends a file of exactly one part in a single request", async () => {
+      const mock = makeMockClient();
+      setStorageClient(mock as unknown as MediaStorageClient);
+
+      await putMedia({
+        chatJid: "1@lid",
+        messageId: "one-part",
+        ext: "bin",
+        mimetype: "application/octet-stream",
+        path: fileWith(big.subarray(0, 8 * MIB)),
+      });
+
+      expect(mock.putObject).toHaveBeenCalledOnce();
+    });
+
     it("aborts an upload that fails halfway", async () => {
       const store = memoryStore();
       store.faults.cutAtPart = 2;
@@ -211,9 +226,16 @@ describe("storage", () => {
       client.uploadPart = stuck;
       setStorageClient(client);
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-      const failed = expect(put()).rejects.toThrow("took too long");
+      let gaveUp = false;
+      const upload = put().finally(() => {
+        gaveUp = true;
+      });
+      const failed = expect(upload).rejects.toThrow("took too long");
       await vi.waitFor(() => expect(stuck).toHaveBeenCalled());
-      await vi.advanceTimersByTimeAsync(2 * 60 * 60_000);
+      // A minute short of the limit: `vi.waitFor` has already moved the fake clock a little.
+      await vi.advanceTimersByTimeAsync(2 * 60 * 60_000 - 60_000);
+      expect(gaveUp).toBe(false);
+      await vi.advanceTimersByTimeAsync(60_000);
       await failed;
       vi.useRealTimers();
       expect([...store.unfinished]).toEqual([]);
