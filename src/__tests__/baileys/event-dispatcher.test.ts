@@ -106,6 +106,15 @@ describe("event-dispatcher", () => {
     vi.useRealTimers();
   });
 
+  describe("creds.update beside connection.update", () => {
+    it("saves credentials when the connection update is not a close", async () => {
+      const h = buildHarness();
+      await h.dispatch({ "connection.update": { connection: "open" }, "creds.update": {} });
+
+      expect(h.saveCreds).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe("connection.update — qr", () => {
     it("sets qr_pending status, qr code, and fires onQrCode hook", async () => {
       const h = buildHarness();
