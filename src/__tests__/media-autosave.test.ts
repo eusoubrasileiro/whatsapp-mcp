@@ -13,6 +13,8 @@ import {
   resetDatabase,
   storeMessage,
 } from "../database.ts";
+import { setMediaChatSave } from "../db/media-chats.ts";
+import { markMediaDeleted } from "../db/media-delete.ts";
 import { emitInbound, listenerCount, resetInboundBus } from "../inbound-bus.ts";
 import { createMediaAutosave, readMediaAutosaveEnv } from "../media-autosave.ts";
 import { fetchMedia, sweepMediaTmp } from "../media-fetch.ts";
@@ -587,4 +589,43 @@ describe("settings", () => {
       );
     },
   );
+});
+
+describe("a deleted file is not saved again by itself", () => {
+  /** Save a message's file and then delete it. */
+  async function saveAndDelete(id: string) {
+    await saver().drain();
+    markMediaDeleted(id, savedKey(id)!);
+    downloadMedia.mockClear();
+  }
+
+  it("after a restart", async () => {
+    const db = path.join(data.dir, "whatsapp.db");
+    resetDatabase();
+    initializeDatabase(db);
+    receive("a");
+    await saveAndDelete("a");
+    resetDatabase();
+    initializeDatabase(db);
+    await saver().drain();
+    expect(downloadMedia).not.toHaveBeenCalled();
+  });
+
+  it("after its chat is switched off and on", async () => {
+    receive("a");
+    await saveAndDelete("a");
+    setMediaChatSave((address) => address === CHAT, false);
+    setMediaChatSave((address) => address === CHAT, true);
+    await saver().drain();
+    expect(downloadMedia).not.toHaveBeenCalled();
+  });
+
+  it("when the same message arrives a second time", async () => {
+    receive("a");
+    await saveAndDelete("a");
+    receive("a");
+    await saver().drain();
+    expect(downloadMedia).not.toHaveBeenCalled();
+    expect(savedKey("a")).toBeNull();
+  });
 });
