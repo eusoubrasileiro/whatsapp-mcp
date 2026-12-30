@@ -40,3 +40,18 @@ export function markMediaDeleted(id: string, key: string): void {
     .where(and(eq(messages.id, id), eq(messages.mediaObjectKey, key)))
     .run();
 }
+
+export function wasMediaDeleted(message: { id: string; chat_jid: string }): boolean {
+  const row = getDb()
+    .select({ ended: messages.mediaSaveEnded })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.id, message.id),
+        inArray(messages.chatJid, getAliasGroup(message.chat_jid)),
+        eq(messages.mediaSaveEnded, "deleted"),
+      ),
+    )
+    .get();
+  return row !== undefined;
+}

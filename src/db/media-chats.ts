@@ -177,6 +177,8 @@ export function countNotSaved(limits: {
         gt(messages.timestamp, limits.since.toISOString()),
         inArray(messages.mediaType, SAVED_TYPES),
         isNull(messages.mediaObjectKey),
+        // Deleted on purpose: not missing.
+        sql`${messages.mediaSaveEnded} IS NOT 'deleted'`,
         fromAChat(),
         chatIsOn(),
       ),
