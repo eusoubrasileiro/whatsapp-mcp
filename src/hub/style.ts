@@ -235,7 +235,7 @@ body {
 .chat-question { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .chat-question-text { flex-basis: 100%; font-size: 0.875rem; overflow-wrap: anywhere; }
 .chat-confirm { background: var(--down-fg); border-color: var(--down-fg); color: var(--surface); }
-.chat-delete-note { font-size: 0.8125rem; font-weight: 600; }
+.chat-delete-note { margin-top: 6px !important; font-size: 0.8125rem; font-weight: 600; }
 .chat-delete-note:empty { display: none; }
 .switch { appearance: none; width: 52px; height: 44px; margin: 0; cursor: pointer; position: relative; background: none; border-radius: 16px; }
 .switch::before { content: ""; position: absolute; left: 2px; top: 8px; width: 48px; height: 28px; border-radius: 14px; background: var(--disconnected-bar); }
