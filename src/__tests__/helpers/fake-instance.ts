@@ -30,6 +30,8 @@ export interface FakeInstance {
   setMediaAnswer(status: number, body: unknown): void;
   /** What `POST /internal/media/chat` answers next. */
   setSwitchAnswer(status: number, body: unknown): void;
+  /** What `POST /internal/media/chat/delete` answers next, after `afterMs`. */
+  setDeleteAnswer(status: number, body: unknown, afterMs?: number): void;
   /** Every request the media routes have received, in order. */
   mediaRequests: { method: string; authorization: string | undefined; body: string }[];
   /** How many requests each path has received. */
@@ -49,6 +51,7 @@ export async function startFakeInstance(
   const unlinkRequests: FakeInstance["unlinkRequests"] = [];
   let mediaAnswer = { status: 404, body: {} as unknown };
   let switchAnswer = { status: 404, body: {} as unknown };
+  let deleteAnswer = { status: 404, body: {} as unknown, afterMs: 0 };
   const mediaRequests: FakeInstance["mediaRequests"] = [];
   const answer = (res: http.ServerResponse, { status, body }: typeof mediaAnswer) => {
     res.writeHead(status, { "content-type": "application/json" });
@@ -74,6 +77,10 @@ export async function startFakeInstance(
           body,
         });
         if (hang || mediaHang) return;
+        if (req.url === "/internal/media/chat/delete") {
+          setTimeout(answer, deleteAnswer.afterMs, res, deleteAnswer);
+          return;
+        }
         answer(res, req.url === "/internal/media" ? mediaAnswer : switchAnswer);
       });
       return;
@@ -124,6 +131,9 @@ export async function startFakeInstance(
     },
     setSwitchAnswer(status, body) {
       switchAnswer = { status, body };
+    },
+    setDeleteAnswer(status, body, afterMs = 0) {
+      deleteAnswer = { status, body, afterMs };
     },
     mediaRequests,
     unlinkRequests,

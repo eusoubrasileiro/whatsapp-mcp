@@ -31,6 +31,7 @@ const APPS_PATH = /^\/_hub\/apps\/([a-z0-9-]+)$/;
 const CONNECT_PATH = /^\/_hub\/connect\/([a-z0-9-]+)$/;
 const MEDIA_LIST_PATH = /^\/_hub\/media\/([a-z0-9-]+)\.json$/;
 const MEDIA_SWITCH_PATH = /^\/_hub\/media\/([a-z0-9-]+)$/;
+const MEDIA_DELETE_PATH = /^\/_hub\/media\/([a-z0-9-]+)\/delete$/;
 
 export interface HubListenerOptions {
   /** The cache the page is built from. Handlers never reach an instance themselves. */
@@ -88,7 +89,7 @@ export function createHubListener(options: HubListenerOptions): RequestListener 
     ? createMediaRoutes({ client: options.media, gate, publicUrl })
     : null;
 
-  /** The two media routes, or `null` when `path` is neither. */
+  /** The three media routes, or `null` when `path` is none. */
   function mediaRoute(
     req: IncomingMessage,
     res: ServerResponse,
@@ -96,10 +97,12 @@ export function createHubListener(options: HubListenerOptions): RequestListener 
   ): Promise<void> | void | null {
     const list = req.method === "GET" ? MEDIA_LIST_PATH.exec(path) : null;
     const change = req.method === "POST" ? MEDIA_SWITCH_PATH.exec(path) : null;
-    const label = (list ?? change)?.[1];
+    const remove = req.method === "POST" ? MEDIA_DELETE_PATH.exec(path) : null;
+    const label = (list ?? change ?? remove)?.[1];
     if (label === undefined) return null;
     if (!media || !poller.views().some((view) => view.label === label)) return notFound(res);
-    return list ? media.list(req, res, label) : media.setSave(req, res, label);
+    if (list) return media.list(req, res, label);
+    return remove ? media.deleteFiles(req, res, label) : media.setSave(req, res, label);
   }
 
   function statusJson(res: ServerResponse): void {

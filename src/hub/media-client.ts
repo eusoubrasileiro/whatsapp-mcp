@@ -1,15 +1,17 @@
 /**
  * The hub's side of `/internal/media` on an instance: what a number saves, chat by chat, and the
- * per-chat switch. An answer is checked field by field and rebuilt, never passed through.
+ * per-chat switch and deletion. An answer is checked field by field and rebuilt, never passed through.
  */
 import type { Logger } from "pino";
 import type { HubInstance } from "./config.ts";
 import { callInstance, type InstanceAnswer } from "./instance-call.ts";
 
-/** How long each question may take: the card's facts, the list, a switch. */
+/** How long each question may take: the card's facts, the list, a switch, a deletion. */
 export const FACTS_TIMEOUT_MS = 5_000;
 const LIST_TIMEOUT_MS = 10_000;
 const SWITCH_TIMEOUT_MS = 10_000;
+/** The number answers a deletion within 15 seconds; this leaves room for the way there. */
+const DELETE_TIMEOUT_MS = 20_000;
 
 export const CHAT_ID_PATTERN = /^[A-Za-z0-9_-]{22}$/;
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -46,9 +48,23 @@ type MediaRead = { kind: "ok"; media: MediaOverview } | { kind: "absent" } | { k
 /** `unknown`: no such chat. `timeout`: the switch may or may not have happened. */
 export type SwitchOutcome = "ok" | "unknown" | "failed" | "timeout";
 
+/** The files the asker saw the chat hold. */
+export interface Seen {
+  id: string;
+  files: number;
+  bytes: number;
+}
+
+/** What a deletion answers: the status for the page, and the chat's numbers when there are any. */
+export interface Deleted {
+  status: 200 | 400 | 404 | 409 | 502 | 504;
+  left?: Seen & { deleted: number };
+}
+
 export interface MediaClient {
   read(label: string, timeoutMs?: number): Promise<MediaRead>;
   setSave(label: string, id: string, save: boolean): Promise<SwitchOutcome>;
+  deleteFiles(label: string, seen: Seen): Promise<Deleted>;
 }
 
 export interface MediaClientOptions {
@@ -58,6 +74,8 @@ export interface MediaClientOptions {
   logger: Logger;
   /** Replaces every time limit. */
   timeoutMs?: number;
+  /** Replaces the time limit of a deletion alone. */
+  deleteTimeoutMs?: number;
 }
 
 type Raw = Record<string, unknown>;
@@ -67,6 +85,10 @@ const asRecord = (value: unknown): Raw | null =>
 
 const isCount = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value) && value >= 0;
+
+/** A number of files or of bytes. */
+export const isWhole = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && (value as number) >= 0;
 
 /** The record with exactly the listed counts, or `null` when one is missing or not a count. */
 function counts<K extends string>(value: unknown, keys: readonly K[]): Record<K, number> | null {
@@ -143,6 +165,17 @@ function overviewOf(value: unknown): MediaOverview | null {
   };
 }
 
+/** A 409 deleted nothing, and the number does not say so. */
+function deletedOf(status: 200 | 409 | 502, value: unknown, asked: string): Deleted {
+  const raw = asRecord(value);
+  const { id, files, bytes } = raw ?? {};
+  const deleted = status === 409 ? 0 : raw?.deleted;
+  if (id !== asked || !isWhole(deleted) || !isWhole(files) || !isWhole(bytes)) {
+    return { status: 502 };
+  }
+  return { status, left: { id: asked, deleted, files, bytes } };
+}
+
 export function createMediaClient(options: MediaClientOptions): MediaClient {
   const { secret, instances, logger } = options;
   /** The last status logged per number. A number that always answered has none. */
@@ -164,6 +197,7 @@ export function createMediaClient(options: MediaClientOptions): MediaClient {
       body,
       timeoutMs: options.timeoutMs ?? timeoutMs,
     });
+  const deleteTimeoutMs = options.deleteTimeoutMs ?? options.timeoutMs ?? DELETE_TIMEOUT_MS;
 
   function readOf(answer: InstanceAnswer): MediaRead {
     if (answer.status === 404) return { kind: "absent" };
@@ -185,6 +219,22 @@ export function createMediaClient(options: MediaClientOptions): MediaClient {
       if (answer.status === 404) return "unknown";
       const data = asRecord(answer.data);
       return answer.status === 200 && data?.id === id && data.save === save ? "ok" : "failed";
+    },
+
+    async deleteFiles(label, { id, files, bytes }) {
+      const answer = await callInstance({
+        secret,
+        instances,
+        label,
+        path: "/internal/media/chat/delete",
+        body: { id, files, bytes },
+        timeoutMs: deleteTimeoutMs,
+      });
+      const { status } = answer;
+      if (status === null) return { status: answer.timedOut ? 504 : 502 };
+      if (status === 404 || status === 400) return { status };
+      if (status !== 200 && status !== 409 && status !== 502) return { status: 502 };
+      return deletedOf(status, answer.data, id);
     },
   };
 }

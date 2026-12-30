@@ -53,6 +53,8 @@ export interface HubHarnessOptions {
   media?: boolean;
   /** How long the hub waits for an instance's media answers. */
   mediaTimeoutMs?: number;
+  /** How long it waits for a deletion. Without it, as long as for every other media answer. */
+  deleteTimeoutMs?: number;
 }
 
 export async function startHubHarness(options: HubHarnessOptions): Promise<HubHarness> {
@@ -65,6 +67,7 @@ export async function startHubHarness(options: HubHarnessOptions): Promise<HubHa
         instances: options.instances,
         logger: options.logger ?? pino({ level: "silent" }),
         timeoutMs: options.mediaTimeoutMs,
+        deleteTimeoutMs: options.deleteTimeoutMs,
       })
     : null;
   const poller =
