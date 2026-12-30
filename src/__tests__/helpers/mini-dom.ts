@@ -2,7 +2,7 @@
 export class Node {
   children: Node[] = [];
   attrs: Record<string, string> = {};
-  listeners: Record<string, () => void> = {};
+  listeners: Record<string, (event?: unknown) => void> = {};
   className = "";
   textContent = "";
   value = "";
@@ -30,11 +30,11 @@ export class Node {
   getAttribute(name: string) {
     return this.attrs[name];
   }
-  addEventListener(name: string, listener: () => void) {
+  addEventListener(name: string, listener: (event?: unknown) => void) {
     this.listeners[name] = listener;
   }
-  fire(name: string) {
-    this.listeners[name]?.();
+  fire(name: string, event?: unknown) {
+    this.listeners[name]?.(event);
   }
   get firstChild(): Node | null {
     return this.children[0] ?? null;

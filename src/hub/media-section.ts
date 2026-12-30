@@ -25,6 +25,7 @@ ${filter("all")}${filter("groups")}${filter("people")}${filter("off")}
 <p class="media-status" data-role="media-unlisted" hidden></p>
 </div>
 <p class="visually-hidden" data-role="media-announce" role="status"></p>
+<p class="visually-hidden" data-role="media-delete-announce" role="status"></p>
 </div>
 </details>`;
 }

@@ -225,6 +225,18 @@ body {
 .chat-meta, .chat-message { grid-column: 1; color: var(--muted); font-size: 0.8125rem; }
 .chat-message { color: var(--down-fg); font-weight: 600; }
 .chat-control { grid-column: 2; grid-row: 1 / span 2; display: grid; justify-items: center; font-size: 0.75rem; color: var(--muted); }
+.chat-delete, .chat-question, .chat-delete-note { grid-column: 1 / -1; }
+.chat-delete, .chat-confirm, .chat-cancel {
+  min-height: 44px; padding: 8px 14px; font: inherit; font-size: 0.9rem; font-weight: 650;
+  color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 12px; cursor: pointer;
+}
+.chat-delete { justify-self: end; margin-top: 4px; }
+.chat-delete:disabled { cursor: default; opacity: 0.5; }
+.chat-question { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.chat-question-text { flex-basis: 100%; font-size: 0.875rem; overflow-wrap: anywhere; }
+.chat-confirm { background: var(--down-fg); border-color: var(--down-fg); color: var(--surface); }
+.chat-delete-note { font-size: 0.8125rem; font-weight: 600; }
+.chat-delete-note:empty { display: none; }
 .switch { appearance: none; width: 52px; height: 44px; margin: 0; cursor: pointer; position: relative; background: none; border-radius: 16px; }
 .switch::before { content: ""; position: absolute; left: 2px; top: 8px; width: 48px; height: 28px; border-radius: 14px; background: var(--disconnected-bar); }
 .switch::after { content: ""; position: absolute; left: 5px; top: 11px; width: 22px; height: 22px; border-radius: 50%; background: #fff; }
