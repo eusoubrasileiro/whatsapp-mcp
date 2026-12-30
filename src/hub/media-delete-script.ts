@@ -208,9 +208,8 @@ export const DELETION = `
     var ours = !active || active === document.body || chat.row.contains(active);
     chat.running = null;
     if (data && status === 409 && data.files) {
-      var other = document.activeElement;
       ask(chat, true);
-      if (!ours) other.focus();
+      if (!ours) active.focus();
       return tell(chat, M.deleteChanged);
     }
     var again = false;

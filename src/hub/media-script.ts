@@ -202,7 +202,8 @@ ${DELETION}
   function toggle(chat, save) {
     chat.want = save;
     chat.message = "";
-    if (!chat.pending) send(chat);
+    if (chat.pending) paint(chat);
+    else send(chat);
   }
 
   function send(chat) {

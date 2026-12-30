@@ -221,6 +221,17 @@ describe("a deletion", () => {
     expect(r.doc.activeElement).toBe(r.box(1));
   });
 
+  it("keeps another row's focus when a 409 asks again", async () => {
+    const r = await start([chat(1), chat(2)]);
+    r.remove();
+    r.box(1).focus();
+
+    await r.answer(409, 5, 0);
+
+    expect(r.shown(r.question(0))).toBe(true);
+    expect(r.doc.activeElement).toBe(r.box(1));
+  });
+
   it("stops when an answer deleted nothing and files are left", async () => {
     const r = await start([many()]);
     r.remove();
@@ -438,8 +449,10 @@ describe("a deletion", () => {
     r.press();
 
     r.flip();
-
     expect(r.asked()).not.toContain("New files");
+    // Also while the first switch is still being sent.
+    r.flip();
+    expect(r.asked()).toContain("New files");
   });
 });
 
