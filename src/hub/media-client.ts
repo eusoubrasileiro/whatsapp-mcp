@@ -56,7 +56,7 @@ export interface Seen {
 }
 
 /** What a deletion answers: the status for the page, and the chat's numbers when there are any. */
-export interface Deleted {
+interface Deleted {
   status: 200 | 400 | 404 | 409 | 502 | 504;
   left?: Seen & { deleted: number };
 }

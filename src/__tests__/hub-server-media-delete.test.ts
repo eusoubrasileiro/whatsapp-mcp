@@ -1,49 +1,29 @@
 /** `POST /_hub/media/<label>/delete`, over a real hub and a stub instance. */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type FakeInstance, startFakeInstance } from "./helpers/fake-instance.ts";
+import { describe, expect, it } from "vitest";
+import type { FakeInstance } from "./helpers/fake-instance.ts";
 import {
-  type HubHarness,
   type HubHarnessOptions,
   request,
-  startHubHarness,
   TEST_INSTANCE_SECRET,
   TEST_PUBLIC_URL,
 } from "./helpers/hub-harness.ts";
-import { CHAT_ID, mediaAnswer } from "./helpers/media-answer.ts";
-
-let fake: FakeInstance;
-let hub: HubHarness | undefined;
+import { hubWithMedia } from "./helpers/hub-media-server.ts";
+import { CHAT_ID } from "./helpers/media-answer.ts";
 
 const ASKED = { id: CHAT_ID, files: 300, bytes: 1_200_000_000 };
 const DONE = { id: CHAT_ID, deleted: 100, files: 200, bytes: 800_000_000 };
 
-beforeEach(async () => {
-  fake = await startFakeInstance({
-    status: "connected",
-    instance: { label: "personal", description: "Personal line" },
-    phone_last4: "5678",
-  });
-  fake.setMediaAnswer(200, mediaAnswer());
-  fake.setDeleteAnswer(200, DONE);
-});
-
-afterEach(async () => {
-  await hub?.close();
-  hub = undefined;
-  await fake.close();
+let fake: FakeInstance;
+const media = hubWithMedia((stub) => {
+  fake = stub;
+  stub.setDeleteAnswer(200, DONE);
 });
 
 async function start(options: Partial<HubHarnessOptions> = {}) {
-  hub = await startHubHarness({
-    instances: [{ label: "personal", baseUrl: fake.url }],
-    media: true,
-    ...options,
-  });
-  await hub.poller.pollOnce();
-  const cookie = await hub.login();
-  const list = await request(hub.url, "/_hub/media/personal.json", { cookie });
+  const { h, cookie } = await media.start(options);
+  const list = await request(h.url, "/_hub/media/personal.json", { cookie });
   const token: string = list.body.startsWith("{") ? (JSON.parse(list.body).csrf ?? "") : "";
-  return { h: hub, cookie, token };
+  return { h, cookie, token };
 }
 
 type Started = Awaited<ReturnType<typeof start>>;

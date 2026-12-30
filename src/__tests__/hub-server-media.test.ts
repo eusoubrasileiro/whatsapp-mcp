@@ -1,6 +1,6 @@
 /** The hub's media routes and card facts, over a real hub and a stub instance. */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type FakeInstance, startFakeInstance } from "./helpers/fake-instance.ts";
+import { afterEach, describe, expect, it } from "vitest";
+import type { FakeInstance } from "./helpers/fake-instance.ts";
 import {
   type HubHarness,
   type HubHarnessOptions,
@@ -9,36 +9,23 @@ import {
   TEST_INSTANCE_SECRET,
   TEST_PUBLIC_URL,
 } from "./helpers/hub-harness.ts";
+import { hubWithMedia } from "./helpers/hub-media-server.ts";
 import { CHAT_ID, mediaAnswer } from "./helpers/media-answer.ts";
 
 let fake: FakeInstance;
+/** Started by the one test that needs the hub not polled first; closed here. */
 let hub: HubHarness | undefined;
-
-beforeEach(async () => {
-  fake = await startFakeInstance({
-    status: "connected",
-    instance: { label: "personal", description: "Personal line" },
-    phone_last4: "5678",
-  });
-  fake.setMediaAnswer(200, mediaAnswer());
-  fake.setSwitchAnswer(200, { id: CHAT_ID, save: false });
+const media = hubWithMedia((stub) => {
+  fake = stub;
+  stub.setSwitchAnswer(200, { id: CHAT_ID, save: false });
 });
 
 afterEach(async () => {
   await hub?.close();
   hub = undefined;
-  await fake.close();
 });
 
-async function start(options: Partial<HubHarnessOptions> = {}) {
-  hub = await startHubHarness({
-    instances: [{ label: "personal", baseUrl: fake.url }],
-    media: true,
-    ...options,
-  });
-  await hub.poller.pollOnce();
-  return { h: hub, cookie: await hub.login() };
-}
+const start = (options: Partial<HubHarnessOptions> = {}) => media.start(options);
 
 const get = (h: HubHarness, cookie?: string, path = "/_hub/media/personal.json") =>
   request(h.url, path, { cookie });
