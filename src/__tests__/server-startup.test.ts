@@ -28,6 +28,12 @@ vi.mock("../db/media-chats.ts", () => ({
   countNotSaved: () => ({ files: 0, gone: 0, failed: 0, too_big: 0 }),
   setMediaChatSave: () => true,
   transcribedSeconds: () => 0,
+  findListedChat: () => "120363000000000001@g.us",
+}));
+vi.mock("../db/media-delete.ts", () => ({
+  mediaChatTotals: () => ({ files: 1, bytes: 100 }),
+  savedFilesOf: () => [],
+  markMediaDeleted: vi.fn(),
 }));
 vi.mock("../webhooks/registry.ts", () => ({
   loadRegistry: vi.fn(() => h.calls.push("loadRegistry")),
@@ -566,6 +572,24 @@ describe("startServers", () => {
       running = await startServers({ mcpLogger: silent(), waLogger: silent() });
 
       expect((await fetch(at(running, "/internal/media"), { headers })).status).toBe(404);
+    });
+
+    it.each([
+      ["true", 200],
+      [undefined, 502],
+    ])("delete only with a store (S3_ENABLED=%s)", async (s3, status) => {
+      vi.stubEnv("HUB_INSTANCE_SECRET", SECRET);
+      vi.stubEnv("MCP_AUTH_TOKEN", "s3cret");
+      vi.stubEnv("S3_ENABLED", s3);
+      running = await startServers({ mcpLogger: silent(), waLogger: silent() });
+
+      const res = await fetch(at(running, "/internal/media/chat/delete"), {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ id: "x", files: 1, bytes: 100 }),
+      });
+
+      expect(res.status).toBe(status);
     });
 
     it("answer with the autosave and transcription settings, and wake the caller's autosaver", async () => {

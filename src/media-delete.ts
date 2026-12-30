@@ -25,7 +25,7 @@ export type Deletion =
   | ({ status: 200 | 502; deleted: number } & Totals);
 
 /** One deletion at a time: a second request waits, then compares what it saw with what is left. */
-export function createMediaDeleter(logger: Logger, limits: DeletionLimits = {}) {
+export function createMediaDeleter(logger: Logger, storeOn: boolean, limits: DeletionLimits = {}) {
   const { startForMs = 5000, waitMs = 15_000 } = limits;
   let last: Promise<unknown> = Promise.resolve();
 
@@ -37,6 +37,7 @@ export function createMediaDeleter(logger: Logger, limits: DeletionLimits = {}) 
     const address = findListedChat(matches);
     if (!address) return { status: 404 };
     const held = mediaChatTotals(address);
+    if (!storeOn) return { status: 502, deleted: 0, ...held };
     if (held.files !== seen.files || held.bytes !== seen.bytes) return { status: 409, ...held };
 
     const rows = savedFilesOf(address, BATCH);

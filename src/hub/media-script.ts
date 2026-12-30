@@ -1,4 +1,6 @@
-/** The Media section's own script: the list, its search and filters, and the switches. Plain ES5. */
+/** The Media section's own script: the list, its search and filters, the switches and, from
+ * `media-delete-script.ts`, the deletion of a chat's files. Plain ES5. */
+import { DELETION } from "./media-delete-script.ts";
 import type { Strings } from "./strings.ts";
 
 /** Short at first: a long open section pushes the next number's card far down on a phone. */
@@ -48,7 +50,7 @@ function section(root) {
     part("signin").hidden = !(options && options.signIn);
   }
   function sessionEnded() { say(M.sessionEnded, { signIn: true }); }
-
+${DELETION}
   function row(chat) {
     if (chat.row) return chat.row;
     var id = "m-" + label + "-" + chat.info.id;
@@ -75,6 +77,7 @@ function section(root) {
     item.appendChild(control);
     chat.row = item;
     chat.parts = { name: name, meta: meta, message: message, box: box };
+    deletionParts(chat, id);
     return item;
   }
 
@@ -91,7 +94,8 @@ function section(root) {
       fill(info.files === 1 ? T.file : T.files, { n: number(info.files, 0) })].join(" · ");
     p.message.textContent = chat.pending ? M.saving : chat.message;
     p.box.checked = chat.want;
-    p.box.disabled = !autosave || chat.unknown;
+    p.box.disabled = !autosave || chat.unknown || chat.gone;
+    paintDeletion(chat);
   }
 
   function matches(chat, needle) {
@@ -102,7 +106,7 @@ function section(root) {
   }
 
   /** Without a search the list holds the chats with files, and those switched off. */
-  function listed(chat) { return chat.info.files > 0 || !chat.want; }
+  function listed(chat) { return chat.info.files > 0 || !chat.want || held(chat); }
 
   function counted(one, many, n, values) {
     values.n = number(n, 0);
@@ -114,14 +118,16 @@ function section(root) {
     var focused = document.activeElement;
     var needle = plain(search.value.trim());
     var matching = order.filter(function (chat) { return matches(chat, needle); });
-    var found = needle ? matching : matching.filter(listed);
-    shown = found.slice(0, limit);
+    var found = order.filter(function (chat) {
+      return held(chat) || (matches(chat, needle) && (needle || listed(chat)));
+    });
+    shown = found.filter(function (chat, at) { return at < limit || held(chat); });
     while (list.firstChild) list.removeChild(list.firstChild);
     shown.forEach(function (chat) {
       list.appendChild(row(chat));
       paint(chat);
     });
-    var left = found.slice(limit);
+    var left = found.filter(function (chat) { return shown.indexOf(chat) === -1; });
     more.hidden = !left.length;
     if (left.length) {
       var bytes = left.reduce(function (sum, chat) { return sum + chat.info.bytes; }, 0);
@@ -130,7 +136,8 @@ function section(root) {
     var empty = part("empty");
     empty.textContent = needle || filter === "off" ? M.noMatch : M.empty;
     empty.hidden = found.length > 0;
-    var unlisted = part("unlisted"), out = matching.length - found.length;
+    var unlisted = part("unlisted");
+    var out = matching.filter(function (chat) { return found.indexOf(chat) === -1; }).length;
     unlisted.textContent = out ? counted(M.unlistedOne, M.unlisted, out, {}) : "";
     unlisted.hidden = !out;
     if (focused && list.contains(focused)) focused.focus();
@@ -140,9 +147,10 @@ function section(root) {
   function apply(data, asked) {
     token = data.csrf;
     autosave = data.autosave;
-    var next = {};
+    var next = {}, previous = order;
     order = data.chats.map(function (info) {
-      var chat = chats[info.id] || { switched: 0, message: "", pending: false, unknown: false };
+      var chat = chats[info.id] || { switched: 0, message: "", pending: false, unknown: false, note: "", answered: 0, unsure: false, gone: false };
+      readDeletion(chat, info, asked);
       chat.info = info;
       chat.text = plain(nameOf(info));
       if (chat.unknown && asked > chat.switched) {
@@ -159,6 +167,7 @@ function section(root) {
     chats = next;
     // Largest first; the sort is stable, so equal sizes keep the server's order.
     order.sort(function (a, b) { return b.info.bytes - a.info.bytes; });
+    keepHeld(previous);
     part("controls").hidden = false;
     var notes = autosave ? [] : [M.autosaveOff];
     if (data.truncated) notes.push(fill(M.truncated, { n: number(data.chats.length, 0) }));
@@ -169,13 +178,12 @@ function section(root) {
   function load() {
     var asked = ++seq;
     say(M.loading);
-    fetch(url + ".json", { cache: "no-store", credentials: "same-origin" })
+    var read = fetch(url + ".json", { cache: "no-store", credentials: "same-origin" })
       .then(function (r) {
         if (r.status === 200) return r.json().then(function (data) { return { data: data }; });
         return { status: r.status };
-      })
-      .catch(function () { return { status: 0 }; })
-      .then(function (answer) {
+      });
+    within(read, function (answer) {
         if (asked < applied) return;
         applied = asked;
         if (answer.data) return apply(answer.data, asked);
@@ -185,7 +193,7 @@ function section(root) {
           return say(M.unavailable);
         }
         say(M.noAnswer, { retry: true });
-      });
+    });
   }
 
   function announce(chat, text) { part("announce").textContent = nameOf(chat.info) + ": " + text; }
@@ -194,7 +202,8 @@ function section(root) {
   function toggle(chat, save) {
     chat.want = save;
     chat.message = "";
-    if (!chat.pending) send(chat);
+    if (chat.pending) paint(chat);
+    else send(chat);
   }
 
   function send(chat) {
@@ -234,12 +243,21 @@ function section(root) {
       });
   }
 
-  root.addEventListener("toggle", function () { if (root.open) load(); });
+  root.addEventListener("toggle", function () {
+    if (!root.open) return;
+    release();
+    if (order.length) draw();
+    load();
+  });
   part("retry").addEventListener("click", function () {
     part("retry").hidden = true;
     load();
   });
-  search.addEventListener("input", function () { limit = FIRST_ROWS; draw(); });
+  search.addEventListener("input", function () {
+    release();
+    limit = FIRST_ROWS;
+    draw();
+  });
   more.addEventListener("click", function () {
     var held = document.activeElement === more, before = shown;
     limit += MORE_ROWS;
@@ -252,7 +270,9 @@ function section(root) {
   var buttons = root.querySelectorAll("[data-filter]");
   buttons.forEach(function (button) {
     button.addEventListener("click", function () {
-      filter = button.getAttribute("data-filter");
+      var chosen = button.getAttribute("data-filter");
+      if (chosen !== filter) release();
+      filter = chosen;
       limit = FIRST_ROWS;
       buttons.forEach(function (b) { b.setAttribute("aria-pressed", String(b === button)); });
       draw();

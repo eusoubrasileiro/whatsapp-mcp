@@ -165,6 +165,7 @@ export async function startServers(deps: StartServersDeps): Promise<RunningServe
           data: mediaData,
           autosave: autosave.enabled,
           maxBytes: autosave.maxBytes,
+          storeOn: s3Enabled,
           transcription: {
             enabled: transcription.enabled,
             maxSeconds: transcription.maxHours * 3600,

@@ -61,7 +61,7 @@ const ended = (id: string) =>
     sql`SELECT media_save_ended AS ended FROM messages WHERE id = ${id}`,
   )?.ended;
 
-async function start(deletion?: MediaRoutesOptions["deletion"]) {
+async function start(deletion?: MediaRoutesOptions["deletion"], storeOn = true) {
   const { logger, lines } = recordingLogger("trace");
   const server = createQrServer(logger, () => stateOf({ status: "connected" }), {
     media: {
@@ -71,6 +71,7 @@ async function start(deletion?: MediaRoutesOptions["deletion"]) {
       maxBytes: 1000,
       transcription: { enabled: true, maxSeconds: 144_000 },
       onSwitchedOn: () => {},
+      storeOn,
       ...(deletion ? { deletion } : {}),
     },
   });
@@ -284,6 +285,22 @@ describe("deleting the saved files of one chat", () => {
       expect(await remove(GROUP, 1)).toMatchObject({ status: 502, body: { deleted: 0, files: 1 } });
     }
     expect(keyOf(id, GROUP)).toBe(key);
+  });
+
+  it("deletes nothing and touches neither store nor row when the store is off", async () => {
+    const { id, key } = saved(GROUP);
+    let calls = 0;
+    onRemove(async () => {
+      calls++;
+    });
+    const { remove } = await start(undefined, false);
+
+    expect(await remove(GROUP, 1)).toEqual({
+      status: 502,
+      body: { id: idOf(GROUP), deleted: 0, files: 1, bytes: 100 },
+    });
+    expect(calls).toBe(0);
+    expect([keyOf(id, GROUP), ended(id)]).toEqual([key, null]);
   });
 
   it("answers 404 for an unknown chat, 400 for a bad body and 401 without the secret", async () => {

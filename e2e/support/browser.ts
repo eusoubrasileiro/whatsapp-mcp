@@ -16,6 +16,7 @@ const WAIT_TIMEOUT_MS = 10_000;
 
 const KEYS = {
   Tab: { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 },
+  ShiftTab: { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, modifiers: 8 },
   Space: { key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " },
   Enter: { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" },
 };

@@ -75,6 +75,7 @@ async function start(over: Partial<MediaRoutesOptions> = {}, withMedia = true) {
           data: mediaData,
           autosave: true,
           maxBytes: 1000,
+          storeOn: true,
           transcription: { enabled: true, maxSeconds: 144_000 },
           onSwitchedOn,
           now: () => NOW,
