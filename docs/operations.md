@@ -70,7 +70,9 @@ reports another label). It never talks to WhatsApp and never holds a number's MC
   hub reads them once a minute and leaves them out after 10 minutes without an answer. A number
   without the media routes shows neither these nor the Media section.
 - **Media**: a collapsed section, read from the number when opened: its groups and people,
-  largest first, with search, filters and a "Save media" switch each. Off stops new files and
+  largest first, with search, filters and a "Save media" switch each. Without a search it lists
+  the chats that hold files and those switched off, and says how many it leaves out; the search
+  finds every chat. "Show more" says how many are left and their size. Off stops new files and
   their transcription; saved files stay. A switch that fails goes back; after a time-out the
   page reads the list again. The switches are disabled while saving on arrival is off for the
   number. It needs JavaScript.
