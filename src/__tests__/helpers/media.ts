@@ -62,6 +62,10 @@ export function memoryStore() {
       objects.set(key, Buffer.concat(unfinished.get(key) ?? []));
       unfinished.delete(key);
     },
+    async removeObject(_bucket: string, key: string) {
+      up();
+      objects.delete(key);
+    },
     async abortMultipartUpload(_bucket: string, key: string) {
       unfinished.delete(key);
     },

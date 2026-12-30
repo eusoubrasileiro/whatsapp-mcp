@@ -43,6 +43,7 @@ export interface MediaStorageClient {
     parts: { part: number; etag: string }[],
   ): Promise<unknown>;
   abortMultipartUpload(bucket: string, key: string, uploadId: string): Promise<void>;
+  removeObject(bucket: string, key: string): Promise<void>;
   bucketExists(bucket: string): Promise<boolean>;
   makeBucket(bucket: string, region?: string): Promise<void>;
   setBucketPolicy(bucket: string, policy: string): Promise<void>;
@@ -92,6 +93,39 @@ function getClient(): MediaStorageClient {
   return _client;
 }
 
+/** The last upload or removal of each key that has not ended. */
+const turns = new Map<string, Promise<void>>();
+
+/** Run `work` when every earlier upload or removal of `key` has ended. Other keys do not wait. */
+function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const run = (turns.get(key) ?? Promise.resolve()).then(work);
+  const ended = run.then(
+    () => {},
+    () => {},
+  );
+  turns.set(key, ended);
+  void ended.then(() => {
+    if (turns.get(key) === ended) turns.delete(key);
+  });
+  return run;
+}
+
+/**
+ * Remove one object; one that is not there counts as removed. `onRemoved` clears what points at
+ * it, before the key's next upload or removal starts.
+ */
+export function removeMedia(key: string, onRemoved: () => void): Promise<void> {
+  return inTurn(key, async () => {
+    try {
+      await getClient().removeObject(getBucket(), key);
+    } catch (err) {
+      const { code } = err as { code?: string };
+      if (code !== "NoSuchKey" && code !== "NotFound") throw err;
+    }
+    onRemoved();
+  });
+}
+
 export function publicUrlFor(key: string): string {
   const bucket = getBucket();
   const base = (process.env.MEDIA_PUBLIC_BASE_URL ?? `http://localhost:9000/${bucket}`).replace(
@@ -109,6 +143,8 @@ export async function putMedia(params: {
   mimetype: string;
   /** The file to store. It is read in pieces, never whole. */
   path: string;
+  /** Records the key, before a removal of it that is waiting starts. */
+  onStored?: (key: string) => void;
 }): Promise<{ key: string; url: string }> {
   const { chatJid, messageId, ext, mimetype, path } = params;
   const tenantId = params.tenantId ?? process.env.TENANT_ID ?? "default";
@@ -116,12 +152,15 @@ export async function putMedia(params: {
   const sanitizedJid = chatJid.replace(/[^a-zA-Z0-9@._-]/g, "_");
   const key = `t/${tenantId}/${sanitizedJid}/${messageId}.${ext}`;
 
-  const file = await open(path, "r");
-  try {
-    await putFile(bucket, key, file, path, { "Content-Type": mimetype });
-  } finally {
-    await file.close();
-  }
+  await inTurn(key, async () => {
+    const file = await open(path, "r");
+    try {
+      await putFile(bucket, key, file, path, { "Content-Type": mimetype });
+    } finally {
+      await file.close();
+    }
+    params.onStored?.(key);
+  });
 
   return { key, url: publicUrlFor(key) };
 }
