@@ -37,7 +37,7 @@ function section(root) {
   var list = part("list"), search = part("search"), more = part("more");
   var label = list.getAttribute("data-label");
   var url = "/_hub/media/" + label;
-  var chats = {}, order = [], token = "", autosave = true;
+  var chats = {}, order = [], shown = [], token = "", autosave = true;
   var filter = "all", limit = FIRST_ROWS, seq = 0, applied = 0;
 
   function say(text, options) {
@@ -101,20 +101,38 @@ function section(root) {
     return !needle || chat.text.indexOf(needle) !== -1;
   }
 
+  /** Without a search the list holds the chats with files, and those switched off. */
+  function listed(chat) { return chat.info.files > 0 || !chat.want; }
+
+  function counted(one, many, n, values) {
+    values.n = number(n, 0);
+    return fill(n === 1 ? one : many, values);
+  }
+
   /** Only the shown rows exist in the page. */
   function draw() {
     var focused = document.activeElement;
     var needle = plain(search.value.trim());
-    var found = order.filter(function (chat) { return matches(chat, needle); });
+    var matching = order.filter(function (chat) { return matches(chat, needle); });
+    var found = needle ? matching : matching.filter(listed);
+    shown = found.slice(0, limit);
     while (list.firstChild) list.removeChild(list.firstChild);
-    found.slice(0, limit).forEach(function (chat) {
+    shown.forEach(function (chat) {
       list.appendChild(row(chat));
       paint(chat);
     });
-    more.hidden = found.length <= limit;
+    var left = found.slice(limit);
+    more.hidden = !left.length;
+    if (left.length) {
+      var bytes = left.reduce(function (sum, chat) { return sum + chat.info.bytes; }, 0);
+      more.textContent = counted(M.moreOne, M.more, left.length, { size: size(bytes) });
+    }
     var empty = part("empty");
-    empty.textContent = order.length ? M.noMatch : M.empty;
+    empty.textContent = needle || filter === "off" ? M.noMatch : M.empty;
     empty.hidden = found.length > 0;
+    var unlisted = part("unlisted"), out = matching.length - found.length;
+    unlisted.textContent = out ? counted(M.unlistedOne, M.unlisted, out, {}) : "";
+    unlisted.hidden = !out;
     if (focused && list.contains(focused)) focused.focus();
   }
 
@@ -139,6 +157,8 @@ function section(root) {
       return chat;
     });
     chats = next;
+    // Largest first; the sort is stable, so equal sizes keep the server's order.
+    order.sort(function (a, b) { return b.info.bytes - a.info.bytes; });
     part("controls").hidden = false;
     var notes = autosave ? [] : [M.autosaveOff];
     if (data.truncated) notes.push(fill(M.truncated, { n: number(data.chats.length, 0) }));
@@ -220,7 +240,15 @@ function section(root) {
     load();
   });
   search.addEventListener("input", function () { limit = FIRST_ROWS; draw(); });
-  more.addEventListener("click", function () { limit += MORE_ROWS; draw(); });
+  more.addEventListener("click", function () {
+    var held = document.activeElement === more, before = shown;
+    limit += MORE_ROWS;
+    draw();
+    if (!held || !more.hidden) return;
+    var added = shown.filter(function (chat) { return before.indexOf(chat) === -1; })[0];
+    if (added && !added.parts.box.disabled) added.parts.box.focus();
+    else list.focus();
+  });
   var buttons = root.querySelectorAll("[data-filter]");
   buttons.forEach(function (button) {
     button.addEventListener("click", function () {

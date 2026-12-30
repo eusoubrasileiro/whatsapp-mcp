@@ -231,7 +231,10 @@ describe("saving a chat's media, in a real browser at phone width", () => {
   let mediaHub: E2eHub;
   let page: E2ePage;
 
-  /** Two groups with one saved file each, written into the real server's database. */
+  /** A group with messages but no file. */
+  const QUIET = ["120363000000000003@g.us", "Quiet corner"];
+
+  /** Two groups with one saved file each, and one with none, in the real server's database. */
   function seedGroups(dataDir: string): void {
     const db = new Database(path.join(dataDir, "data", "whatsapp.db"));
     try {
@@ -246,6 +249,14 @@ describe("saving a chat's media, in a real browser at phone width", () => {
           "INSERT INTO messages (id, chat_jid, timestamp, media_type, file_length, media_object_key) VALUES (?, ?, ?, 'document', ?, 'k')",
         ).run(`m${index}`, jid, at, 2_000_000 - index);
       }
+      db.prepare("INSERT INTO chats (jid, name, last_message_time) VALUES (?, ?, ?)").run(
+        ...QUIET,
+        at,
+      );
+      db.prepare("INSERT INTO messages (id, chat_jid, timestamp) VALUES ('quiet', ?, ?)").run(
+        QUIET[0],
+        at,
+      );
     } finally {
       db.close();
     }
@@ -280,9 +291,9 @@ describe("saving a chat's media, in a real browser at phone width", () => {
   const sideways = "document.documentElement.scrollWidth - window.innerWidth";
   const statusReads = `performance.getEntriesByType("resource").filter((e) => e.name.endsWith("/_hub/status.json")).length`;
 
-  async function openSection(): Promise<void> {
+  async function openSection(listed = 2): Promise<void> {
     await page.evaluate(`document.querySelector("details.media summary").click()`);
-    await page.until(`document.querySelectorAll(".chat").length === 2`);
+    await page.until(`document.querySelectorAll(".chat").length === ${listed}`);
   }
 
   it("opens, searches, switches a chat off by keyboard, and it is still off after a reload", async () => {
@@ -317,6 +328,30 @@ describe("saving a chat's media, in a real browser at phone width", () => {
     await openSection();
     expect(await page.evaluate(`${falcon}.checked`)).toBe(false);
     expect(await page.evaluate(`${switchOf("Team lunch")}.checked`)).toBe(true);
+  });
+
+  const UNLISTED = `document.querySelector('[data-role="media-unlisted"]')`;
+
+  it("leaves out a chat without files until it is searched for and switched off", async () => {
+    await page.reload();
+    await openSection();
+    expect(await page.evaluate(NAMES)).toBe("Project Falcon,Team lunch");
+    expect(await page.evaluate(`${UNLISTED}.textContent`)).toBe(
+      "1 chat without files is not listed. The search finds it.",
+    );
+
+    await page.evaluate(`${SEARCH}.focus()`);
+    await page.type("quiet");
+    expect(await page.evaluate(NAMES)).toBe("Quiet corner");
+    await page.evaluate(`${switchOf("Quiet corner")}.click()`);
+    await page.until(`document.querySelector(".chat-message").textContent === ""`);
+
+    await page.reload();
+    await openSection(3);
+    expect(await page.evaluate(NAMES)).toBe("Project Falcon,Team lunch,Quiet corner");
+    expect(await page.evaluate(`${switchOf("Quiet corner")}.checked`)).toBe(false);
+    expect(await page.evaluate(`${UNLISTED}.hidden`)).toBe(true);
+    expect(await page.evaluate(sideways)).toBeLessThanOrEqual(0);
   });
 });
 
