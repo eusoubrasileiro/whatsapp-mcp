@@ -24,6 +24,8 @@ export interface MediaRoutesOptions {
   /** Whether media is saved as it arrives, and the largest file that is. */
   autosave: boolean;
   maxBytes: number;
+  /** Whether there is a media store. Without it nothing is deleted. */
+  storeOn: boolean;
   /** The largest file the disk takes now. Without it no file is waiting for space. */
   largestThatFits?: () => number;
   transcription: { enabled: boolean; maxSeconds: number };
@@ -61,7 +63,7 @@ export function mediaRoutes(media: MediaRoutesOptions, logger: Logger): Route[] 
   const { secret, data, now = () => new Date() } = media;
   const idOf = (address: string): string =>
     createHmac("sha256", secret).update(address).digest().subarray(0, 16).toString("base64url");
-  const deleteFiles = createMediaDeleter(logger, media.deletion);
+  const deleteFiles = createMediaDeleter(logger, media.storeOn, media.deletion);
 
   const overview = () => {
     const at = now();
