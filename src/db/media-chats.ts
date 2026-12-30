@@ -177,12 +177,25 @@ export function countNotSaved(limits: {
         gt(messages.timestamp, limits.since.toISOString()),
         inArray(messages.mediaType, SAVED_TYPES),
         isNull(messages.mediaObjectKey),
+        // Deleted on purpose: not missing.
+        sql`${messages.mediaSaveEnded} IS NOT 'deleted'`,
         fromAChat(),
         chatIsOn(),
       ),
     )
     .get();
   return row as NotSaved;
+}
+
+/** The canonical address of the listed chat that `matches` picks. */
+export function findListedChat(matches: (address: string) => boolean): string | undefined {
+  const canonical = canonicalOf();
+  return getDb()
+    .selectDistinct({ address: messages.chatJid })
+    .from(messages)
+    .all()
+    .map((row) => canonical(row.address as string))
+    .find((key) => isListed(key) && matches(key));
 }
 
 /**
@@ -194,12 +207,7 @@ export function setMediaChatSave(matches: (address: string) => boolean, save: bo
   return getDb().transaction(
     (tx) => {
       const canonical = canonicalOf();
-      const address = tx
-        .selectDistinct({ address: messages.chatJid })
-        .from(messages)
-        .all()
-        .map((row) => canonical(row.address as string))
-        .find((key) => isListed(key) && matches(key));
+      const address = findListedChat(matches);
       if (!address) return false;
       const group = [
         address,

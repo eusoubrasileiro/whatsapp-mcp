@@ -10,9 +10,14 @@ import {
   getDb,
   getMessageById,
   initializeDatabase,
+  mergeChatPair,
   resetDatabase,
   storeMessage,
 } from "../database.ts";
+import { setMediaChatSave } from "../db/media-chats.ts";
+import { markMediaDeleted } from "../db/media-delete.ts";
+import { recordMediaSaveTry } from "../db/media-queue.ts";
+import { saveMediaText } from "../db/media-text-store.ts";
 import { emitInbound, listenerCount, resetInboundBus } from "../inbound-bus.ts";
 import { createMediaAutosave, readMediaAutosaveEnv } from "../media-autosave.ts";
 import { fetchMedia, sweepMediaTmp } from "../media-fetch.ts";
@@ -37,6 +42,11 @@ function receive(id: string, over: Record<string, unknown> = {}) {
   storeMessage(mediaMessage(id, CHAT, BYTES, NOW, over));
 }
 const savedKey = (id: string, chat = CHAT) => getMessageById(id, chat)?.media_object_key ?? null;
+const markOf = (id: string, chat = CHAT) =>
+  getDb().get<{ key: string | null; ended: string | null; text: string | null }>(
+    sql`SELECT media_object_key AS key, media_save_ended AS ended, media_text AS text
+        FROM messages WHERE id = ${id} AND chat_jid = ${chat}`,
+  );
 const asked = () => downloadMedia.mock.calls.map(([p]) => p.messageId);
 
 function saver(over: Partial<Parameters<typeof createMediaAutosave>[0]> = {}) {
@@ -587,4 +597,88 @@ describe("settings", () => {
       );
     },
   );
+});
+
+describe("a deleted file is not saved again by itself", () => {
+  /** Save a message's file and then delete it. */
+  async function saveAndDelete(id: string) {
+    await saver().drain();
+    markMediaDeleted(id, savedKey(id)!);
+    downloadMedia.mockClear();
+  }
+
+  it("after a restart", async () => {
+    const db = path.join(data.dir, "whatsapp.db");
+    resetDatabase();
+    initializeDatabase(db);
+    receive("a");
+    await saveAndDelete("a");
+    resetDatabase();
+    initializeDatabase(db);
+    await saver().drain();
+    expect(downloadMedia).not.toHaveBeenCalled();
+  });
+
+  it("after its chat is switched off and on", async () => {
+    receive("a");
+    await saveAndDelete("a");
+    setMediaChatSave((address) => address === CHAT, false);
+    setMediaChatSave((address) => address === CHAT, true);
+    await saver().drain();
+    expect(downloadMedia).not.toHaveBeenCalled();
+  });
+
+  it("when the same message arrives a second time", async () => {
+    receive("a");
+    await saveAndDelete("a");
+    receive("a");
+    await saver().drain();
+    expect(downloadMedia).not.toHaveBeenCalled();
+    expect(savedKey("a")).toBeNull();
+  });
+
+  it("but one asked for again is a saved file like any other", async () => {
+    receive("a");
+    await saveAndDelete("a");
+    await executeDownloadMedia(logger, { message_id: "a", chat_jid: CHAT, transcribe: false });
+    expect(savedKey("a")).not.toBeNull();
+    expect(markOf("a")?.ended).toBeNull();
+  });
+
+  describe("when the two addresses of a person are merged", () => {
+    const PN = "5531988881234@s.whatsapp.net";
+
+    /** The same message under both, the copy that will be dropped deleted and transcribed. */
+    async function twice() {
+      receive("dup", { chat_jid: PN, sender: PN });
+      await saver().drain();
+      markMediaDeleted("dup", savedKey("dup", PN)!);
+      downloadMedia.mockClear();
+      saveMediaText({ id: "dup", chat_jid: PN }, { text: "said", model: "whisper" });
+      receive("dup");
+    }
+
+    it("passes the mark and the text to the kept row, so it is not fetched again", async () => {
+      await twice();
+      mergeChatPair(PN, CHAT);
+      await saver().drain();
+      expect(markOf("dup")).toEqual({ key: null, ended: "deleted", text: "said" });
+      expect(downloadMedia).not.toHaveBeenCalled();
+    });
+
+    it("leaves a kept row that holds its file as it is", async () => {
+      await twice();
+      getDb().run(sql`UPDATE messages SET media_object_key = 'k' WHERE chat_jid = ${CHAT}`);
+      mergeChatPair(PN, CHAT);
+      expect(markOf("dup")).toEqual({ key: "k", ended: null, text: null });
+    });
+
+    it("keeps the kept row's own mark and text", async () => {
+      await twice();
+      recordMediaSaveTry({ id: "dup", chat_jid: CHAT }, { attempts: 1, ended: "gone" });
+      getDb().run(sql`UPDATE messages SET media_text = 'own' WHERE chat_jid = ${CHAT}`);
+      mergeChatPair(PN, CHAT);
+      expect(markOf("dup")).toEqual({ key: null, ended: "gone", text: "own" });
+    });
+  });
 });

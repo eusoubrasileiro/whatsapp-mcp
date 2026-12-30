@@ -109,9 +109,10 @@ describe("executeDownloadMedia", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     data = tempData();
-    vi.mocked(putMedia).mockResolvedValue({
-      key: "t/default/5511@s.whatsapp.net/msg-001.jpg",
-      url: "https://media.example.com/t/default/5511@s.whatsapp.net/msg-001.jpg",
+    vi.mocked(putMedia).mockImplementation(async ({ onStored }) => {
+      const key = "t/default/5511@s.whatsapp.net/msg-001.jpg";
+      onStored?.(key);
+      return { key, url: `https://media.example.com/${key}` };
     });
     vi.mocked(downloadMedia).mockImplementation(writes(Buffer.from("fake-image-bytes"), "jpg"));
   });

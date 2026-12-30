@@ -262,15 +262,14 @@ async function storeFile(
   { ext }: Downloaded,
 ): Promise<{ key: string; url: string }> {
   try {
-    const stored = await putMedia({
+    return await putMedia({
       chatJid: msg.chat_jid,
       messageId: msg.id,
       ext,
       mimetype: msg.mimetype ?? "application/octet-stream",
       path: shared.path,
+      onStored: (key) => updateMessageMediaObjectKey(msg.id, msg.chat_jid, key),
     });
-    updateMessageMediaObjectKey(msg.id, msg.chat_jid, stored.key);
-    return stored;
   } catch (err) {
     shared.stored = undefined;
     throw err;

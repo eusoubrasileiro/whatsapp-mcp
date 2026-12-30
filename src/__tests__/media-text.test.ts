@@ -22,6 +22,7 @@ vi.mock("../describe/vision.ts", () => ({ describeImage }));
 import pino from "pino";
 import { executeDownloadMedia } from "../actions.ts";
 import { getMessageById, initializeDatabase, searchMessages, storeMessage } from "../database.ts";
+import { markMediaDeleted } from "../db/media-delete.ts";
 import { formatDbMessageForJson } from "../formatters.ts";
 import { transcribeOnce } from "../media-text.ts";
 import { setStorageClient } from "../storage.ts";
@@ -101,6 +102,17 @@ describe("a transcript is made once and kept", () => {
     expect([x, y]).toEqual(["O orçamento ficou pronto", "O orçamento ficou pronto"]);
     expect(await open("a")).toContain("O orçamento ficou pronto");
     expect(transcribeAudio).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads a voice note whose file was deleted without saving it again", async () => {
+    receive("a");
+    await open("a", { transcribe: false });
+    markMediaDeleted("a", getMessageById("a", CHAT)!.media_object_key!);
+
+    const text = await transcribeMediaMessage(getMessageById("a", CHAT)!, logger);
+
+    expect(text).toBe("O orçamento ficou pronto");
+    expect(getMessageById("a", CHAT)?.media_object_key).toBeNull();
   });
 
   it("sends the voice note's own bytes, for a webhook or follow_chat too", async () => {

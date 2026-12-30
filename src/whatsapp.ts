@@ -29,6 +29,7 @@ import {
   storeContact,
   storeMessage,
 } from "./database.ts";
+import { wasMediaDeleted } from "./db/media-delete.ts";
 import { applyMessageEdit } from "./db/message-edits.ts";
 import { readNonNegativeNumber } from "./env-config.ts";
 import { emitInbound } from "./inbound-bus.ts";
@@ -484,7 +485,8 @@ export async function transcribeMediaMessage(
 ): Promise<string | null> {
   if (!msg.media_key || !msg.direct_path || !msg.media_type) return null;
   try {
-    const store = process.env.S3_ENABLED === "true";
+    // A deleted file is read for its text and not saved again.
+    const store = process.env.S3_ENABLED === "true" && !wasMediaDeleted(msg);
     const bytes = async () => {
       const whole = (size: number) => {
         assertTextSize(size);

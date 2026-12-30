@@ -212,6 +212,15 @@ describe("GET /internal/media", () => {
     });
   });
 
+  it("leaves the deleted files out of what was not saved, and only them", async () => {
+    media(GROUP);
+    const deleted = media(GROUP);
+    getDb().run(`UPDATE messages SET media_save_ended = 'deleted' WHERE id = '${deleted}'`);
+    const { body } = await start();
+
+    expect((await body()).not_saved).toMatchObject({ files: 1, gone: 0, failed: 0 });
+  });
+
   it("says how many wait for disk space, apart from those over the owner's limit", async () => {
     media(GROUP, { file_length: 600 });
     media(GROUP, { file_length: 400 });
