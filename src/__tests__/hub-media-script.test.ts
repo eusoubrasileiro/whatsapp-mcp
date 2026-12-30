@@ -45,13 +45,14 @@ const ROLES = [
   "list",
   "more",
   "announce",
+  "unlisted",
 ];
 
 function rig(t: Strings = en) {
   const doc = new Doc();
   const root = doc.createElement("details");
   const parts = Object.fromEntries(ROLES.map((role) => [role, doc.createElement(role)]));
-  for (const role of ["signin", "retry", "controls", "more"]) parts[role].hidden = true;
+  for (const role of ["signin", "retry", "controls", "more", "unlisted"]) parts[role].hidden = true;
   parts.list.setAttribute("data-label", "personal");
   const filters = ["all", "groups", "people", "off"].map((key) => {
     const button = doc.createElement("button");
@@ -138,11 +139,11 @@ describe("opening the section", () => {
       chat(3, { name: null, kind: "person" }),
     ]);
 
-    expect(r.names()).toEqual(["<img src=x>", "Number ending 4321", "No name"]);
+    expect(r.names()).toEqual(["<img src=x>", "No name", "Number ending 4321"]);
     expect(r.meta(0)).toBe("Group · 1.5 MB · 2 files");
-    expect(r.meta(1)).toBe("Person · 900 B · 1 file");
+    expect(r.meta(2)).toBe("Person · 900 B · 1 file");
     expect(r.box(0).checked).toBe(true);
-    expect(r.box(1).checked).toBe(false);
+    expect(r.box(2).checked).toBe(false);
     const name = r.parts.list.children[0].children[0];
     expect(name.tag).toBe("label");
     expect(name.getAttribute("for")).toBe(r.box(0).id);
@@ -444,5 +445,244 @@ describe("a switch", () => {
     await early.answer(200, list([chat(3)]));
 
     expect(r.names()).toEqual(["Chat 2"]);
+  });
+});
+
+describe("which chats are listed", () => {
+  const sized = (n: number, bytes: number, over: Record<string, unknown> = {}) =>
+    chat(n, { bytes, files: 1, ...over });
+  const bare = (n: number, over: Record<string, unknown> = {}) =>
+    chat(n, { bytes: 0, files: 0, ...over });
+  const mixed = [
+    sized(1, 10),
+    bare(2),
+    sized(3, 30, { kind: "person" }),
+    sized(4, 10),
+    bare(5, { save: false }),
+    bare(6, { kind: "person" }),
+    sized(7, 0, { kind: "person" }),
+  ];
+  const press = (r: ReturnType<typeof rig>, key: string) =>
+    (r.filters.find((b) => b.getAttribute("data-filter") === key) as Node).fire("click");
+
+  it.each([
+    ["all", ["Chat 3", "Chat 1", "Chat 4", "Chat 5", "Chat 7"]],
+    ["groups", ["Chat 1", "Chat 4", "Chat 5"]],
+    ["people", ["Chat 3", "Chat 7"]],
+    ["off", ["Chat 5"]],
+  ])("holds those with files or off, largest first, under %s", async (key, names) => {
+    const r = rig();
+    await r.open(mixed);
+
+    press(r, key);
+
+    expect(r.names()).toEqual(names);
+  });
+
+  it("finds every chat that matches the text and the filter, with files or not", async () => {
+    const r = rig();
+    await r.open(mixed);
+
+    r.type("chat");
+    expect(r.names()).toEqual([3, 1, 4, 2, 5, 6, 7].map((n) => `Chat ${n}`));
+    press(r, "people");
+    expect(r.names()).toEqual(["Chat 3", "Chat 6", "Chat 7"]);
+    expect(r.parts.unlisted.hidden).toBe(true);
+  });
+
+  it.each([
+    [
+      en,
+      "2 chats without files are not listed. The search finds them.",
+      "1 chat without files is not listed. The search finds it.",
+    ],
+    [
+      stringsFor("pt-BR"),
+      "2 conversas sem arquivos não aparecem na lista. A busca encontra.",
+      "1 conversa sem arquivos não aparece na lista. A busca encontra.",
+    ],
+  ])("says how many are not listed, within the filter", async (t, two, one) => {
+    const r = rig(t);
+    await r.open(mixed);
+
+    expect(r.parts.unlisted.textContent).toBe(two);
+    expect(r.parts.unlisted.hidden).toBe(false);
+    press(r, "people");
+    expect(r.parts.unlisted.textContent).toBe(one);
+    press(r, "groups");
+    expect(r.parts.unlisted.textContent).toBe(one);
+    press(r, "off");
+    expect(r.parts.unlisted.hidden).toBe(true);
+    press(r, "all");
+    r.type("chat");
+    expect(r.parts.unlisted.hidden).toBe(true);
+    r.type("");
+    expect(r.parts.unlisted.textContent).toBe(two);
+  });
+
+  it("counts only the chats received when the list was cut", async () => {
+    const r = rig();
+
+    await r.open([sized(1, 10), bare(2)], { truncated: true });
+
+    expect(r.parts.status.textContent).toContain("Only the 2 largest chats");
+    expect(r.parts.unlisted.textContent).toBe(
+      "1 chat without files is not listed. The search finds it.",
+    );
+  });
+
+  it.each([
+    [en, "No chat has files yet.", "2 chats without files are not listed. The search finds them."],
+    [
+      stringsFor("pt-BR"),
+      "Nenhuma conversa tem arquivos ainda.",
+      "2 conversas sem arquivos não aparecem na lista. A busca encontra.",
+    ],
+  ])("says that no chat holds files", async (t, empty, hidden) => {
+    const r = rig(t);
+    await r.open([bare(1), bare(2)]);
+
+    for (const key of ["all", "groups"]) {
+      press(r, key);
+      expect(r.parts.empty.hidden).toBe(false);
+      expect(r.parts.empty.textContent).toBe(empty);
+      expect(r.parts.unlisted.textContent).toBe(hidden);
+    }
+    press(r, "people");
+    expect(r.parts.empty.textContent).toBe(empty);
+    expect(r.parts.unlisted.hidden).toBe(true);
+    press(r, "off");
+    expect(r.parts.empty.textContent).toBe(t.media.noMatch);
+    press(r, "all");
+    r.type("zzz");
+    expect(r.parts.empty.textContent).toBe(t.media.noMatch);
+  });
+
+  it("keeps a switched chat's row until the list is drawn again", async () => {
+    const r = rig();
+    await r.open([bare(1, { save: false }), sized(2, 10)]);
+    expect(r.names()).toEqual(["Chat 2", "Chat 1"]);
+
+    r.flip(1);
+    await r.last().answer(200);
+    expect(r.names()).toEqual(["Chat 2", "Chat 1"]);
+    expect(r.parts.unlisted.hidden).toBe(true);
+
+    press(r, "all");
+    expect(r.names()).toEqual(["Chat 2"]);
+    expect(r.parts.unlisted.hidden).toBe(false);
+  });
+
+  it("keeps a chat switched off through the search listed once the search is cleared", async () => {
+    const r = rig();
+    await r.open([bare(1), sized(2, 10)]);
+
+    r.type("chat 1");
+    r.flip(0);
+    r.type("");
+
+    expect(r.names()).toEqual(["Chat 2", "Chat 1"]);
+  });
+
+  it("follows the switch as shown, and a failed request does not draw the list again", async () => {
+    const r = rig();
+    await r.open([bare(1, { save: false })]);
+
+    r.flip();
+    press(r, "all");
+    expect(r.names()).toEqual([]);
+    await r.last().answer(502);
+    expect(r.names()).toEqual([]);
+
+    press(r, "all");
+    expect(r.names()).toEqual(["Chat 1"]);
+    r.flip();
+    await r.last().answer(502);
+    expect(r.message()).toBe(en.media.switchFailed);
+    expect(r.names()).toEqual(["Chat 1"]);
+  });
+
+  it("returns to the first 10 rows in the same order when the search is cleared", async () => {
+    const r = rig();
+    await r.open(Array.from({ length: 30 }, (_, i) => sized(i, 100 - i)));
+    r.parts.more.fire("click");
+    r.type("chat 2");
+    r.type("");
+
+    expect(r.names()).toEqual(Array.from({ length: 10 }, (_, i) => `Chat ${i}`));
+  });
+});
+
+describe('"Show more"', () => {
+  const many = (n: number) => Array.from({ length: n }, (_, i) => chat(i, { bytes: 1_000_000 }));
+
+  it.each([
+    [en, "Show more (51 chats · 51 MB)", "Show more (1 chat · 1 MB)"],
+    [
+      stringsFor("pt-BR"),
+      "Mostrar mais (51 conversas · 51 MB)",
+      "Mostrar mais (1 conversa · 1 MB)",
+    ],
+  ])("says how many are left and their size", async (t, first, last) => {
+    const r = rig(t);
+    await r.open(many(61));
+
+    expect(r.parts.more.textContent).toBe(first);
+    r.parts.more.fire("click");
+    expect(r.parts.more.textContent).toBe(last);
+  });
+
+  it("keeps the focus on the button while it stays", async () => {
+    const r = rig();
+    await r.open(many(120));
+    r.parts.more.focus();
+
+    r.parts.more.fire("click");
+
+    expect(r.doc.activeElement).toBe(r.parts.more);
+  });
+
+  it("moves it to the first new switch when the button is gone", async () => {
+    const r = rig();
+    await r.open(many(12));
+    r.parts.more.focus();
+
+    r.parts.more.fire("click");
+
+    expect(r.parts.more.hidden).toBe(true);
+    expect(r.doc.activeElement).toBe(r.box(10));
+  });
+
+  it("moves it to the list when that switch is disabled", async () => {
+    const r = rig();
+    await r.open(many(12), { autosave: false });
+    r.parts.more.focus();
+
+    r.parts.more.fire("click");
+
+    expect(r.doc.activeElement).toBe(r.parts.list);
+  });
+
+  it("moves it to the first row not shown before, wherever it lands", async () => {
+    const r = rig();
+    await r.open(Array.from({ length: 11 }, (_, i) => chat(i, { save: false })));
+    (r.filters[3] as Node).fire("click");
+    r.flip(0);
+    r.flip(1);
+    r.parts.more.focus();
+
+    r.parts.more.fire("click");
+
+    expect(r.names()).toHaveLength(9);
+    expect(r.doc.activeElement).toBe(r.box(8));
+  });
+
+  it("leaves the focus alone when the click did not come from the button's focus", async () => {
+    const r = rig();
+    await r.open(many(12));
+
+    r.parts.more.fire("click");
+
+    expect(r.doc.activeElement).toBeNull();
   });
 });

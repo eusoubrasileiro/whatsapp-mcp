@@ -20,8 +20,9 @@ export function renderMedia(label: string, t: Strings): string {
 ${filter("all")}${filter("groups")}${filter("people")}${filter("off")}
 </div>
 <p class="media-status" data-role="media-empty" hidden></p>
-<ul class="chat-list" data-role="media-list" data-label="${m(label)}"></ul>
-<button class="media-button" type="button" data-role="media-more" hidden>${m(t.media.more)}</button>
+<ul class="chat-list" data-role="media-list" data-label="${m(label)}" tabindex="-1"></ul>
+<button class="media-button" type="button" data-role="media-more" hidden></button>
+<p class="media-status" data-role="media-unlisted" hidden></p>
 </div>
 <p class="visually-hidden" data-role="media-announce" role="status"></p>
 </div>

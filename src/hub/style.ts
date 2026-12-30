@@ -215,6 +215,8 @@ body {
 .media-filters button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
 .media-body a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink); font-weight: 650; }
 .chat-list { list-style: none; margin: 0; padding: 0; }
+/* Focused only to keep the keyboard's place after "Show more": no outline around the whole list. */
+.chat-list:focus { outline: none; }
 .chat {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: center;
   padding: 8px 0; border-top: 1px solid var(--line);
