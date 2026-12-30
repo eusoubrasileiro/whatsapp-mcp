@@ -76,6 +76,13 @@ reports another label). It never talks to WhatsApp and never holds a number's MC
   their transcription; saved files stay. A switch that fails goes back; after a time-out the
   page reads the list again. The switches are disabled while saving on arrival is off for the
   number. It needs JavaScript.
+- **Deleting a chat's files**: each chat that holds files has "Delete files". It asks for a
+  confirmation with the chat's name, the number of files and their size, then removes the files
+  from the number's store, 100 a request. Messages and finished transcriptions stay, and a
+  deleted file is not saved again by itself. New files of that chat are still saved unless it is
+  switched off. Copies kept elsewhere (backups, another machine's mirror, files already
+  downloaded) are not touched. Keep the page open until it is done: closing it leaves the rest of
+  the files. Nothing is deleted on a number without a media store.
 - **Connect a client**: each card has a collapsed block with that number's MCP address, an
   `mcpServers` entry and a `claude mcp add` command, each with a copy button. The token is
   written as `<token>`: the hub does not know it.
