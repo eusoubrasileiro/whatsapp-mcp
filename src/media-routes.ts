@@ -1,5 +1,6 @@
 /**
- * The hub's routes for the media page: what is saved, chat by chat, and the per-chat switch.
+ * The hub's routes for the media page: what is saved, chat by chat, the per-chat switch and the
+ * deletion of a chat's files.
  *
  * A chat's name may leave this server, behind the hub's PIN. A JID or a full phone number never
  * does, in an answer or in the log: a chat is named by a keyed hash of its address.
@@ -12,6 +13,7 @@ import type { MediaChat } from "./db/media-chats.ts";
 import type { Route } from "./http-router.ts";
 import { pairedPhoneDigits } from "./instance-identity.ts";
 import { hubOnly, json, readJson } from "./internal-route.ts";
+import { createMediaDeleter, type DeletionLimits } from "./media-delete.ts";
 
 export interface MediaRoutesOptions {
   secret: string;
@@ -28,6 +30,7 @@ export interface MediaRoutesOptions {
   /** A chat was switched on: its skipped files are due now. */
   onSwitchedOn: () => void;
   now?: () => Date;
+  deletion?: DeletionLimits;
 }
 
 const RECENT_MS = 31 * 24 * 60 * 60 * 1000;
@@ -45,6 +48,10 @@ function shownName(name: string | null): string | null {
   return runs.some((run) => run.replace(NUMBER_SIGNS, "").length >= 10) ? null : name;
 }
 
+/** A number of files or of bytes. */
+const isCount = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && (value as number) >= 0;
+
 function last4(chat: MediaChat): { last4?: string } {
   const digits = chat.phones.map((phone) => pairedPhoneDigits(phone)).find(Boolean);
   return digits ? { last4: digits.slice(-4) } : {};
@@ -54,6 +61,7 @@ export function mediaRoutes(media: MediaRoutesOptions, logger: Logger): Route[] 
   const { secret, data, now = () => new Date() } = media;
   const idOf = (address: string): string =>
     createHmac("sha256", secret).update(address).digest().subarray(0, 16).toString("base64url");
+  const deleteFiles = createMediaDeleter(logger, media.deletion);
 
   const overview = () => {
     const at = now();
@@ -90,9 +98,12 @@ export function mediaRoutes(media: MediaRoutesOptions, logger: Logger): Route[] 
   };
 
   /** A database error answers an empty object; only its code is logged, never names or addresses. */
-  const answer = (res: Parameters<Route["handler"]>[1], work: () => void): void => {
+  const answer = async (
+    res: Parameters<Route["handler"]>[1],
+    work: () => void | Promise<void>,
+  ): Promise<void> => {
     try {
-      work();
+      await work();
     } catch (err) {
       logger.error({ code: (err as { code?: string }).code }, "the media page's request failed");
       json(res, 500, {});
@@ -121,6 +132,23 @@ export function mediaRoutes(media: MediaRoutesOptions, logger: Logger): Route[] 
           logger.info({ save }, "the hub switched saving a chat's media");
           if (save) media.onSwitchedOn();
           json(res, 200, { id, save });
+        });
+      }),
+    },
+    {
+      method: "POST",
+      path: "/internal/media/chat/delete",
+      handler: hubOnly(secret, async (req, res) => {
+        const body = await readJson(req);
+        const { id, files, bytes } = body ?? {};
+        if (typeof id !== "string" || !isCount(files) || !isCount(bytes)) {
+          return json(res, 400, { error: "body" });
+        }
+        await answer(res, async () => {
+          const done = await deleteFiles((address) => idOf(address) === id, { files, bytes });
+          if (done.status === 404) return json(res, 404, { error: "unknown" });
+          const { status, ...left } = done;
+          json(res, status, { id, ...left });
         });
       }),
     },
