@@ -21,6 +21,7 @@ import { isGroupJid, isLidJid } from "./baileys/index.ts";
 import { chatDisplayName } from "./db/chat-display-name.ts";
 import { applySchemaDdl } from "./db/ddl.ts";
 import type { MediaText } from "./db/media-text-store.ts";
+import { passDeletedMark } from "./db/merge-deleted.ts";
 import * as schema from "./db/schema.ts";
 
 /**
@@ -231,6 +232,7 @@ export function mergeChatPair(staleJid: string, canonicalJid: string): void {
       // Drop messages whose (id) already exists under the canonical JID —
       // the canonical copy wins. PK is (id, chat_jid), so this clears the way
       // for the re-point UPDATE below.
+      passDeletedMark(sqlite, staleJid, canonicalJid);
       sqlite
         .prepare(
           "DELETE FROM messages WHERE chat_jid = ? AND id IN (SELECT id FROM messages WHERE chat_jid = ?)",
@@ -900,7 +902,8 @@ export function updateMessageMediaObjectKey(
   const db = getDb();
   try {
     db.update(schema.messages)
-      .set({ mediaObjectKey: objectKey })
+      // A file saved again after a deletion is a saved file like any other.
+      .set({ mediaObjectKey: objectKey, mediaSaveEnded: null })
       .where(
         and(
           eq(schema.messages.id, messageId),

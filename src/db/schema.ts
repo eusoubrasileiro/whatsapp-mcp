@@ -35,7 +35,8 @@ export const messages = sqliteTable(
     // Saving media on arrival (src/media-autosave.ts); empty until a try fails
     mediaSaveAttempts: integer("media_save_attempts"),
     mediaSaveNextAt: text("media_save_next_at"), // ISO string; not before this time
-    mediaSaveEnded: text("media_save_ended"), // 'gone' (WhatsApp removed the file) | 'failed'
+    // 'gone' (WhatsApp removed the file) | 'failed' | 'deleted' (by the owner, on the hub)
+    mediaSaveEnded: text("media_save_ended"),
     // Transcript of a voice note or description of an image; "" = a voice note without speech
     mediaText: text("media_text"),
     mediaTextModel: text("media_text_model"),
